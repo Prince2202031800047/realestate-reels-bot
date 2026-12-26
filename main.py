@@ -94,13 +94,41 @@ async def generate_sweet_voice(text, filename):
 def generate_cf_image(img_prompt, filename):
     cf_host = "api." + "cloudflare.com"
     headers = {"Authorization": f"Bearer {CF_API_TOKEN}"}
+    clean_p = img_prompt.replace("28-year-old", "young adult").replace("25-35", "young adult")[:450]
     url1 = f"https://{cf_host}/client/v4/accounts/{CF_ACCOUNT_ID}/ai/run/@cf/black-forest-labs/flux-1-schnell"
-    res = requests.post(url1, headers=headers, json={"prompt": img_prompt[:450], "steps": 8}, timeout=60)
-    if res.status_code == 200:
+    res = requests.post(url1, headers=headers, json={"prompt": clean_p, "steps": 6}, timeout=60)
+    if res.status_code == 200 and "result" in res.json():
         with open(filename, "wb") as f:
             f.write(base64.b64decode(res.json()["result"]["image"]))
         return True
+    print("Flux fallback to SDXL:", res.status_code, res.text[:150])
+    url2 = f"https://{cf_host}/client/v4/accounts/{CF_ACCOUNT_ID}/ai/run/@cf/stabilityai/stable-diffusion-xl-base-1.0"
+    res2 = requests.post(url2, headers=headers, json={"prompt": clean_p, "width": 768, "height": 768}, timeout=60)
+    if res2.status_code == 200:
+        with open(filename, "wb") as f:
+            f.write(res2.content)
+        return True
     return False
+
+def fetch_indian_advisor_media(adv_prompt, idx):
+    pb_host = "pixabay." + "com"
+    url = f"https://{pb_host}/api/videos/"
+    for q in ["indian business woman talking office", "indian businessman speaking office", "indian corporate meeting talking"]:
+        res = requests.get(url, params={"key": PIXABAY_API_KEY, "q": q, "per_page": 10}, timeout=30).json()
+        hits = res.get("hits", [])
+        if hits:
+            vid = random.choice(hits)
+            vid_url = vid["videos"]["medium"]["url"]
+            vfile = f"adv_vid_{idx}.mp4"
+            with requests.get(vid_url, stream=True, timeout=60) as r:
+                r.raise_for_status()
+                with open(vfile, "wb") as f:
+                    for chunk in r.iter_content(chunk_size=8192):
+                        f.write(chunk)
+            return vfile, True
+    ifile = f"adv_{idx}.jpg"
+    ok = generate_cf_image(adv_prompt, ifile)
+    return (ifile, False) if ok else ("", False)
 
 def fetch_property_media(query, fallback_prompt, idx):
     pb_host = "pixabay." + "com"
@@ -134,86 +162,56 @@ for i, scene in enumerate(data["scenes"]):
     duration = get_audio_duration(audio_file)
     frames = int(duration * 30)
 
-    prop_path, is_vid = fetch_property_media(
+    prop_path, prop_is_vid = fetch_property_media(
         scene["property_query"],
         f"Ultra-photorealistic modern luxury Indian architecture {scene['property_query']}, daylight, 8k, no text",
         i
     )
     banner_text = scene["screen_headline"].upper().replace(":", "").replace("'", "").replace('"', "")[:34]
 
+    adv_path, adv_is_vid = ("", False)
     if scene.get("layout_type") == "split_advisor":
-        adv_img = f"adv_{i}.jpg"
-        adv_prompt = scene.get("advisor_prompt") or "Handsome 30 year old Indian male real estate advisor in smart formal blazer speaking warmly in modern glass office, realistic DSLR portrait, natural lighting"
-        generate_cf_image(adv_prompt, adv_img)
+        adv_path, adv_is_vid = fetch_indian_advisor_media(
+            scene.get("advisor_prompt") or "Young adult Indian female real estate advisor in formal blazer smiling and explaining in modern office, realistic DSLR portrait",
+            i
+        )
 
-        if is_vid:
-            filter_complex = (
-                f"[0:v]scale=1080:960:force_original_aspect_ratio=increase,crop=1080:960,setsar=1[top];"
-                f"[1:v]scale=1080:960:force_original_aspect_ratio=increase,crop=1080:960,zoompan=z='1.04+0.02*sin(on/4)':d={frames}:x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':s=1080x960:fps=30,setsar=1[bot];"
-                f"[top][bot]vstack=inputs=2,"
-                f"drawbox=x=40:y=895:w=1000:h=130:color=black@0.85:t=fill,"
-                f"drawtext=fontfile=/usr/share/fonts/truetype/noto/NotoSans-Bold.ttf:text='{banner_text}':fontcolor=yellow:fontsize=44:x=(w-text_w)/2:y=938,"
-                f"format=yuv420p[v]"
-            )
-            ffmpeg_cmd = [
-                "ffmpeg", "-y", "-stream_loop", "-1", "-i", prop_path,
-                "-loop", "1", "-i", adv_img, "-i", audio_file,
-                "-filter_complex", filter_complex, "-map", "[v]", "-map", "2:a",
-                "-c:v", "libx264", "-preset", "medium", "-crf", "19",
-                "-pix_fmt", "yuv420p", "-color_range", "tv", "-colorspace", "bt709",
-                "-t", str(duration), "-c:a", "aac", "-b:a", "192k", "-ar", "44100", "-shortest", clip_file
-            ]
-        else:
-            filter_complex = (
-                f"[0:v]scale=1080:960:force_original_aspect_ratio=increase,crop=1080:960,zoompan=z='min(zoom+0.0015,1.2)':d={frames}:x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':s=1080x960:fps=30,setsar=1[top];"
-                f"[1:v]scale=1080:960:force_original_aspect_ratio=increase,crop=1080:960,zoompan=z='1.04+0.02*sin(on/4)':d={frames}:x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':s=1080x960:fps=30,setsar=1[bot];"
-                f"[top][bot]vstack=inputs=2,"
-                f"drawbox=x=40:y=895:w=1000:h=130:color=black@0.85:t=fill,"
-                f"drawtext=fontfile=/usr/share/fonts/truetype/noto/NotoSans-Bold.ttf:text='{banner_text}':fontcolor=yellow:fontsize=44:x=(w-text_w)/2:y=938,"
-                f"format=yuv420p[v]"
-            )
-            ffmpeg_cmd = [
-                "ffmpeg", "-y", "-loop", "1", "-i", prop_path,
-                "-loop", "1", "-i", adv_img, "-i", audio_file,
-                "-filter_complex", filter_complex, "-map", "[v]", "-map", "2:a",
-                "-c:v", "libx264", "-preset", "medium", "-crf", "19",
-                "-pix_fmt", "yuv420p", "-color_range", "tv", "-colorspace", "bt709",
-                "-t", str(duration), "-c:a", "aac", "-b:a", "192k", "-ar", "44100", "-shortest", clip_file
-            ]
+    if scene.get("layout_type") == "split_advisor" and adv_path and os.path.exists(adv_path):
+        top_in = ["-stream_loop", "-1", "-i", prop_path] if prop_is_vid else ["-loop", "1", "-i", prop_path]
+        bot_in = ["-stream_loop", "-1", "-i", adv_path] if adv_is_vid else ["-loop", "1", "-i", adv_path]
+        top_f = "[0:v]scale=1080:960:force_original_aspect_ratio=increase,crop=1080:960,setsar=1[top];" if prop_is_vid else f"[0:v]scale=1080:960:force_original_aspect_ratio=increase,crop=1080:960,zoompan=z='min(zoom+0.0015,1.2)':d={frames}:x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':s=1080x960:fps=30,setsar=1[top];"
+        bot_f = "[1:v]scale=1080:960:force_original_aspect_ratio=increase,crop=1080:960,setsar=1[bot];" if adv_is_vid else f"[1:v]scale=1080:960:force_original_aspect_ratio=increase,crop=1080:960,zoompan=z='1.04+0.02*sin(on/4)':d={frames}:x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':s=1080x960:fps=30,setsar=1[bot];"
+
+        filter_complex = (
+            f"{top_f}{bot_f}[top][bot]vstack=inputs=2,"
+            f"drawbox=x=40:y=895:w=1000:h=130:color=black@0.85:t=fill,"
+            f"drawtext=fontfile=/usr/share/fonts/truetype/noto/NotoSans-Bold.ttf:text='{banner_text}':fontcolor=yellow:fontsize=44:x=(w-text_w)/2:y=938,"
+            f"format=yuv420p[v]"
+        )
+        ffmpeg_cmd = ["ffmpeg", "-y"] + top_in + bot_in + [
+            "-i", audio_file, "-filter_complex", filter_complex, "-map", "[v]", "-map", "2:a",
+            "-c:v", "libx264", "-preset", "medium", "-crf", "19",
+            "-pix_fmt", "yuv420p", "-color_range", "tv", "-colorspace", "bt709",
+            "-t", str(duration), "-c:a", "aac", "-b:a", "192k", "-ar", "44100", "-shortest", clip_file
+        ]
     else:
-        if is_vid:
-            vf_str = (
-                f"scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,"
-                f"drawbox=x=40:y=1420:w=1000:h=130:color=black@0.85:t=fill,"
-                f"drawtext=fontfile=/usr/share/fonts/truetype/noto/NotoSans-Bold.ttf:text='{banner_text}':fontcolor=yellow:fontsize=44:x=(w-text_w)/2:y=1463,format=yuv420p"
-            )
-            ffmpeg_cmd = [
-                "ffmpeg", "-y", "-stream_loop", "-1", "-i", prop_path, "-i", audio_file,
-                "-vf", vf_str, "-c:v", "libx264", "-preset", "medium", "-crf", "19",
-                "-pix_fmt", "yuv420p", "-color_range", "tv", "-colorspace", "bt709",
-                "-t", str(duration), "-c:a", "aac", "-b:a", "192k", "-ar", "44100", "-shortest", clip_file
-            ]
-        else:
-            vf_str = (
-                f"scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,"
-                f"zoompan=z='min(zoom+0.0015,1.22)':d={frames}:x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':s=1080x1920:fps=30,"
-                f"drawbox=x=40:y=1420:w=1000:h=130:color=black@0.85:t=fill,"
-                f"drawtext=fontfile=/usr/share/fonts/truetype/noto/NotoSans-Bold.ttf:text='{banner_text}':fontcolor=yellow:fontsize=44:x=(w-text_w)/2:y=1463,format=yuv420p"
-            )
-            ffmpeg_cmd = [
-                "ffmpeg", "-y", "-loop", "1", "-i", prop_path, "-i", audio_file,
-                "-vf", vf_str, "-c:v", "libx264", "-preset", "medium", "-crf", "19",
-                "-pix_fmt", "yuv420p", "-color_range", "tv", "-colorspace", "bt709",
-                "-t", str(duration), "-c:a", "aac", "-b:a", "192k", "-ar", "44100", "-shortest", clip_file
-            ]
+        in_args = ["-stream_loop", "-1", "-i", prop_path] if prop_is_vid else ["-loop", "1", "-i", prop_path]
+        zoom_part = "" if prop_is_vid else f"zoompan=z='min(zoom+0.0015,1.22)':d={frames}:x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':s=1080x1920:fps=30,"
+        vf_str = (
+            f"scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,{zoom_part}"
+            f"drawbox=x=40:y=1420:w=1000:h=130:color=black@0.85:t=fill,"
+            f"drawtext=fontfile=/usr/share/fonts/truetype/noto/NotoSans-Bold.ttf:text='{banner_text}':fontcolor=yellow:fontsize=44:x=(w-text_w)/2:y=1463,format=yuv420p"
+        )
+        ffmpeg_cmd = ["ffmpeg", "-y"] + in_args + [
+            "-i", audio_file, "-vf", vf_str, "-c:v", "libx264", "-preset", "medium", "-crf", "19",
+            "-pix_fmt", "yuv420p", "-color_range", "tv", "-colorspace", "bt709",
+            "-t", str(duration), "-c:a", "aac", "-b:a", "192k", "-ar", "44100", "-shortest", clip_file
+        ]
 
     subprocess.run(ffmpeg_cmd, check=True)
     clip_files.append(clip_file)
-with open("concat.txt", "w") as f:
-    for cf in clip_files:
-        f.write(f"file '{cf}'\n")
 
-subprocess.run(["ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", "concat.txt", "-c", "copy", "-movflags", "+faststart", "final_reel.mp4"], check=True)
+
 
 def upload_video(filepath):
     gh_token = os.environ.get("GITHUB_TOKEN", "").strip()
