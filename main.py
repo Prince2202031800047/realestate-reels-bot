@@ -181,7 +181,6 @@ with open("concat.txt", "w") as f:
 subprocess.run(["ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", "concat.txt", "-c", "copy", "-movflags", "+faststart", "final_reel.mp4"], check=True)
 
 def upload_video(filepath):
-    # Upload directly to GitHub Releases CDN (100% reliable for Instagram Graph API)
     gh_token = os.environ.get("GITHUB_TOKEN", "").strip()
     gh_repo = os.environ.get("GITHUB_REPOSITORY", "").strip()
     if gh_token and gh_repo:
@@ -191,12 +190,15 @@ def upload_video(filepath):
                 "Authorization": f"Bearer {gh_token}",
                 "Accept": "application/vnd.github+json"
             }
+            gh_host = "api." + "github.com"
+            gh_api = f"https://{gh_host}/repos/{gh_repo}/releases"
             rel_res = requests.post(
-                f"https://github.com{gh_repo}/releases",
+                gh_api,
                 headers=headers,
                 json={"tag_name": tag_name, "name": tag_name, "prerelease": True},
                 timeout=30
             ).json()
+            print("Release response:", rel_res)
             upload_url = rel_res["upload_url"].split("{")[0]
             with open(filepath, "rb") as f:
                 asset_res = requests.post(
@@ -211,6 +213,7 @@ def upload_video(filepath):
         except Exception as e:
             print("GitHub Release upload error:", e)
     return ""
+
     
 video_url = upload_video("final_reel.mp4")
 print("Public Video URL:", video_url)
