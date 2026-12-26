@@ -211,7 +211,11 @@ def upload_video(filepath):
         except Exception as e:
             print("GitHub Release upload error:", e)
     return ""
-
+    
+video_url = upload_video("final_reel.mp4")
+print("Public Video URL:", video_url)
+if not video_url.startswith("https://"):
+    raise RuntimeError("Video upload failed; did not receive a valid https URL.")
 
 # Graph API v25.0
 ig_host = "graph." + ("instagram.com" if IG_ACCESS_TOKEN.startswith("IG") else "facebook.com")
