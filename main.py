@@ -112,14 +112,28 @@ async def generate_voice(text, filename):
 
 def generate_image(img_prompt, filename):
     cf_host = "api." + "cloudflare.com"
-    url = f"https://{cf_host}/client/v4/accounts/{CF_ACCOUNT_ID}/ai/run/@cf/black-forest-labs/flux-1-schnell"
     headers = {"Authorization": f"Bearer {CF_API_TOKEN}"}
-    payload = {"prompt": img_prompt, "num_steps": 4}
-    res = requests.post(url, headers=headers, json=payload)
-    res.raise_for_status()
-    img_b64 = res.json()["result"]["image"]
+    clean_prompt = img_prompt[:450]
+
+    # Try Flux-1-Schnell first
+    url1 = f"https://{cf_host}/client/v4/accounts/{CF_ACCOUNT_ID}/ai/run/@cf/black-forest-labs/flux-1-schnell"
+    res = requests.post(url1, headers=headers, json={"prompt": clean_prompt, "steps": 4})
+    if res.status_code == 200:
+        img_b64 = res.json()["result"]["image"]
+        with open(filename, "wb") as f:
+            f.write(base64.b64decode(img_b64))
+        return
+
+    print("Flux error:", res.status_code, res.text)
+    # Fallback to SDXL (returns raw PNG bytes directly)
+    url2 = f"https://{cf_host}/client/v4/accounts/{CF_ACCOUNT_ID}/ai/run/@cf/stabilityai/stable-diffusion-xl-base-1.0"
+    res2 = requests.post(url2, headers=headers, json={"prompt": clean_prompt, "width": 576, "height": 1024})
+    if res2.status_code != 200:
+        print("SDXL error:", res2.status_code, res2.text)
+        res2.raise_for_status()
     with open(filename, "wb") as f:
-        f.write(base64.b64decode(img_b64))
+        f.write(res2.content)
+
 
 def get_audio_duration(filename):
     cmd = ["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "default=noprint_wrappers=1:nokey=1", filename]
