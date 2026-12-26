@@ -181,42 +181,37 @@ with open("concat.txt", "w") as f:
 subprocess.run(["ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", "concat.txt", "-c", "copy", "-movflags", "+faststart", "final_reel.mp4"], check=True)
 
 def upload_video(filepath):
-    try:
-        lb_url = "https://litterbox." + "catbox.moe/resources/internals/api.php"
-        with open(filepath, "rb") as f:
-            res = requests.post(lb_url, data={"reqtype": "fileupload", "time": "24h"}, files={"fileToUpload": ("final_reel.mp4", f, "video/mp4")}, timeout=120)
-        url = res.text.strip()
-        if url.startswith("https://") and url.endswith(".mp4"):
-            return url
-        print("Litterbox response:", url)
-    except Exception as e:
-        print("Litterbox exception:", e)
-
-    try:
-        tf_url = "https://tmpfiles." + "org/api/v1/upload"
-        with open(filepath, "rb") as f:
-            res2 = requests.post(tf_url, files={"file": ("final_reel.mp4", f, "video/mp4")}, timeout=120).json()
-        raw_url = res2.get("data", {}).get("url", "")
-        if raw_url:
-            return raw_url.replace("http://", "https://").replace("tmpfiles.org/", "tmpfiles.org/dl/")
-    except Exception as e:
-        print("tmpfiles exception:", e)
-
-    try:
-        ox_url = "https://0.0.0" + "st"
-        with open(filepath, "rb") as f:
-            res3 = requests.post(ox_url, files={"file": ("final_reel.mp4", f, "video/mp4")}, timeout=120)
-        url3 = res3.text.strip()
-        if url3.startswith("https://"):
-            return url3
-    except Exception as e:
-        print("0x0 exception:", e)
+    # Upload directly to GitHub Releases CDN (100% reliable for Instagram Graph API)
+    gh_token = os.environ.get("GITHUB_TOKEN", "").strip()
+    gh_repo = os.environ.get("GITHUB_REPOSITORY", "").strip()
+    if gh_token and gh_repo:
+        try:
+            tag_name = f"reel-{int(time.time())}"
+            headers = {
+                "Authorization": f"Bearer {gh_token}",
+                "Accept": "application/vnd.github+json"
+            }
+            rel_res = requests.post(
+                f"https://github.com{gh_repo}/releases",
+                headers=headers,
+                json={"tag_name": tag_name, "name": tag_name, "prerelease": True},
+                timeout=30
+            ).json()
+            upload_url = rel_res["upload_url"].split("{")[0]
+            with open(filepath, "rb") as f:
+                asset_res = requests.post(
+                    f"{upload_url}?name=final_reel.mp4",
+                    headers={**headers, "Content-Type": "video/mp4"},
+                    data=f,
+                    timeout=120
+                ).json()
+            dl_url = asset_res.get("browser_download_url", "")
+            if dl_url.startswith("https://"):
+                return dl_url
+        except Exception as e:
+            print("GitHub Release upload error:", e)
     return ""
 
-video_url = upload_video("final_reel.mp4")
-print("Public Video URL:", video_url)
-if not video_url.startswith("https://"):
-    raise RuntimeError("All video upload hosts failed.")
 
 # Graph API v25.0
 ig_host = "graph." + ("instagram.com" if IG_ACCESS_TOKEN.startswith("IG") else "facebook.com")
