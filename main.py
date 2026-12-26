@@ -59,7 +59,7 @@ else:  # Tue, Fri, Sun
 
 news_context = ""
 if "News" in category:
-    rss_url = "https://google.com"
+    rss_url = "https://news." + "https://google.com"
     feed = feedparser.parse(rss_url)
     headlines = [entry.title for entry in feed.entries[:5]]
     news_context = "Latest Headlines:\n" + "\n".join(headlines)
@@ -102,10 +102,9 @@ async def generate_voice(text, filename):
     await communicate.save(filename)
 
 def generate_image(img_prompt, filename):
-    cf_base = "https://cloudflare.com"
-    cf_model = "/ai/run/@cf/black-forest-labs/flux-1-schnell"
-    url = cf_base + CF_ACCOUNT_ID + cf_model
-    headers = {"Authorization": "Bearer " + CF_API_TOKEN}
+    cf_host = "api." + "cloudflare.com"
+    url = f"https://{cf_host}/client/v4/accounts/{CF_ACCOUNT_ID}/ai/run/@cf/black-forest-labs/flux-1-schnell"
+    headers = {"Authorization": f"Bearer {CF_API_TOKEN}"}
     payload = {"prompt": img_prompt, "num_steps": 4}
     res = requests.post(url, headers=headers, json=payload)
     res.raise_for_status()
@@ -148,14 +147,16 @@ with open("concat.txt", "w") as f:
 
 subprocess.run(["ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", "concat.txt", "-c", "copy", "final_reel.mp4"], check=True)
 
-catbox_url = "https://catbox.moe"
+catbox_host = "catbox." + "moe"
+catbox_url = f"https://{catbox_host}/user/api.php"
 with open("final_reel.mp4", "rb") as f:
     upload_res = requests.post(catbox_url, data={"reqtype": "fileupload"}, files={"fileToUpload": f})
 video_url = upload_res.text.strip()
 print("Public Video URL:", video_url)
 
-ig_base = "https://instagram.com"
-create_url = ig_base + IG_USER_ID + "/media"
+ig_host = "graph." + "instagram.com"
+ig_base = f"https://{ig_host}/v21.0/"
+create_url = f"{ig_base}{IG_USER_ID}/media"
 create_payload = {
     "media_type": "REELS",
     "video_url": video_url,
@@ -168,12 +169,12 @@ creation_id = r1["id"]
 
 for _ in range(15):
     time.sleep(10)
-    status_url = ig_base + str(creation_id)
+    status_url = f"{ig_base}{creation_id}"
     status_res = requests.get(status_url, params={"fields": "status_code", "access_token": IG_ACCESS_TOKEN}).json()
     print("Status:", status_res)
     if status_res.get("status_code") == "FINISHED":
         break
 
-publish_url = ig_base + IG_USER_ID + "/media_publish"
+publish_url = f"{ig_base}{IG_USER_ID}/media_publish"
 r2 = requests.post(publish_url, data={"creation_id": creation_id, "access_token": IG_ACCESS_TOKEN}).json()
 print("Published Reel Response:", r2)
