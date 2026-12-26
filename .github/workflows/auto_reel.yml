@@ -1,0 +1,34 @@
+name: Daily Real Estate Reel Auto-Poster
+
+on:
+  schedule:
+    # દરરોજ સાંજે 6:30 PM IST (13:00 UTC) વાગ્યે જાતે ચાલશે
+    - cron: '0 13 * * *'
+  workflow_dispatch: # જ્યારે મન થાય ત્યારે જાતે ટેસ્ટ કરવા માટેનું બટન
+
+jobs:
+  build-and-post:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install FFmpeg & Python Dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg
+          pip install -r requirements.txt
+
+      - name: Generate & Post Reel
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          CF_ACCOUNT_ID: ${{ secrets.CF_ACCOUNT_ID }}
+          CF_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
+          IG_USER_ID: ${{ secrets.IG_USER_ID }}
+          IG_ACCESS_TOKEN: ${{ secrets.IG_ACCESS_TOKEN }}
+        run: python main.py
