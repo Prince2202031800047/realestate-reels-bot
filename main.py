@@ -10,7 +10,6 @@ import feedparser
 import edge_tts
 from google import genai
 
-# Environment Variables
 GEMINI_API_KEY = os.environ["GEMINI_API_KEY"]
 CF_ACCOUNT_ID = os.environ["CF_ACCOUNT_ID"]
 CF_API_TOKEN = os.environ["CF_API_TOKEN"]
@@ -19,7 +18,6 @@ IG_ACCESS_TOKEN = os.environ["IG_ACCESS_TOKEN"]
 
 client = genai.Client(api_key=GEMINI_API_KEY)
 
-# 1. Determine Today's High-Retention Content Category (40-45 Seconds Target)
 day_idx = datetime.datetime.now().weekday()  # 0=Mon, 6=Sun
 if day_idx in:  # Mon, Thu
     category = "Property Knowledge & Hidden Builder Traps (RERA, 7/12 Utara, Carpet Area vs Super Built-up, Home Loan EMI hacks in Ahmedabad/Gandhinagar)"
@@ -65,7 +63,6 @@ if "News" in category:
     headlines = [entry.title for entry in feed.entries[:5]]
     news_context = "Latest Headlines:\n" + "\n".join(headlines)
 
-# 2. Generate Viral 40-45s Script & Architectural Image Prompts via Gemini
 prompt = f"""
 You are Gujarat's #1 viral real estate creator & advisor (known for witty, relatable, entertaining yet deeply informative Gujarati edutainment reels in Ahmedabad & Gandhinagar).
 Today's Theme: {category}
@@ -74,7 +71,7 @@ Today's Theme: {category}
 Strict Script Rules:
 - Language: Natural, energetic, spoken Ahmedabad/Gujarati style with light, relatable humor (mix everyday English real estate words like 4BHK, Sample House, Carpet Area, Loading, EMI, ROI, RERA, Budget naturally). Never sound like a boring newsreader or robot.
 - Total video duration MUST be 40 to 45 seconds. Write 18 to 22 spoken words per scene so each scene naturally takes 5 to 6 seconds in Gujarati voiceover.
-- Every scene must hook the viewer into the next scene (use open loops like "Pan sauthi moti bhul to room number 3 ma thay chhe...").
+- Every scene must hook the viewer into the next scene.
 - {scene_instruction}
 
 For each scene, provide:
@@ -99,7 +96,6 @@ response = client.models.generate_content(
 raw_json = response.text.strip().removeprefix("```json").removesuffix("```").strip()
 data = json.loads(raw_json)
 
-# 3. Generate Expressive Gujarati Voice & AI Images per Scene
 async def generate_voice(text, filename):
     communicate = edge_tts.Communicate(text, "gu-IN-NiranjanNeural", rate="+6%", pitch="+2Hz")
     await communicate.save(filename)
@@ -129,7 +125,6 @@ for i, scene in enumerate(data["scenes"]):
     duration = get_audio_duration(audio_file)
     frames = int(duration * 30)
 
-    # Alternate between Walk-in Zoom-In and Reveal Zoom-Out for high visual retention
     if i % 2 == 0:
         zoom_expr = "min(zoom+0.0015,1.25)"
     else:
@@ -144,20 +139,17 @@ for i, scene in enumerate(data["scenes"]):
     subprocess.run(ffmpeg_cmd, check=True)
     clip_files.append(clip_file)
 
-# 4. Concatenate all synced clips into final Reel
 with open("concat.txt", "w") as f:
     for cf in clip_files:
         f.write(f"file '{cf}'\n")
 
 subprocess.run(["ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", "concat.txt", "-c", "copy", "final_reel.mp4"], check=True)
 
-# 5. Upload to temporary public host for Instagram Graph API
 with open("final_reel.mp4", "rb") as f:
     upload_res = requests.post("https://catbox.moe", data={"reqtype": "fileupload"}, files={"fileToUpload": f})
 video_url = upload_res.text.strip()
 print("Public Video URL:", video_url)
 
-# 6. Publish Reel to Instagram via Graph API
 create_url = f"https://instagram.com{IG_USER_ID}/media"
 create_payload = {
     "media_type": "REELS",
@@ -169,7 +161,6 @@ r1 = requests.post(create_url, data=create_payload).json()
 print("Container Response:", r1)
 creation_id = r1["id"]
 
-# Wait for Instagram video processing
 for _ in range(15):
     time.sleep(10)
     status_res = requests.get(f"https://instagram.com{creation_id}", params={"fields": "status_code", "access_token": IG_ACCESS_TOKEN}).json()
