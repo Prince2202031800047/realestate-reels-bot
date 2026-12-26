@@ -10,16 +10,16 @@ import feedparser
 import edge_tts
 from google import genai
 
-GEMINI_API_KEY = os.environ["GEMINI_API_KEY"]
-CF_ACCOUNT_ID = os.environ["CF_ACCOUNT_ID"]
-CF_API_TOKEN = os.environ["CF_API_TOKEN"]
-IG_USER_ID = os.environ["IG_USER_ID"]
-IG_ACCESS_TOKEN = os.environ["IG_ACCESS_TOKEN"]
+GEMINI_API_KEY = os.environ["GEMINI_API_KEY"].strip()
+CF_ACCOUNT_ID = os.environ["CF_ACCOUNT_ID"].strip()
+CF_API_TOKEN = os.environ["CF_API_TOKEN"].strip()
+IG_USER_ID = os.environ["IG_USER_ID"].strip()
+IG_ACCESS_TOKEN = os.environ["IG_ACCESS_TOKEN"].strip()
 
 client = genai.Client(api_key=GEMINI_API_KEY)
 
-day_idx = datetime.datetime.now().weekday()  # 0=Mon, 6=Sun
-if day_idx == 0 or day_idx == 3:  # Mon, Thu
+day_idx = datetime.datetime.now().weekday()
+if day_idx == 0 or day_idx == 3:
     category = "Property Knowledge & Hidden Builder Traps (RERA, 7/12 Utara, Carpet Area vs Super Built-up, Home Loan EMI hacks in Ahmedabad/Gandhinagar)"
     scene_instruction = """
     Create 7 high-energy, entertaining scenes (40-45 seconds total):
@@ -31,7 +31,7 @@ if day_idx == 0 or day_idx == 3:  # Mon, Thu
     - Scene 6 (Pro Buyer Rule - 6s): Golden rule before signing the booking form.
     - Scene 7 (Viral CTA - 5s): Ask a fun, relatable question to spark comments & tell them to share with a friend planning to buy a home.
     """
-elif day_idx == 2 or day_idx == 5:  # Wed, Sat
+elif day_idx == 2 or day_idx == 5:
     category = "Trending Real Estate News, Metro, Bullet Train & GIFT City Impact in Gujarat"
     scene_instruction = """
     Create 7 high-energy scenes (40-45 seconds total):
@@ -43,7 +43,7 @@ elif day_idx == 2 or day_idx == 5:  # Wed, Sat
     - Scene 6 (Smart Action Plan - 6s): Practical advice for middle-class buyers & investors right now.
     - Scene 7 (Viral CTA - 5s): Ask viewers their opinion in comments ("Tamaru su manvu chhe? Comment karo!") & follow for daily updates.
     """
-else:  # Tue, Fri, Sun
+else:
     category = "4BHK Luxury AI Home Walk-in Tour with Smart Buyer Knowledge"
     scene_instruction = """
     Create an 8-scene walkthrough (40-45 seconds total) of a luxury 4BHK flat/villa where EVERY single room is shown with practical buying knowledge and light humor:
@@ -59,7 +59,8 @@ else:  # Tue, Fri, Sun
 
 news_context = ""
 if "News" in category:
-    rss_url = "https://news." + "https://google.com"
+    rss_host = "news." + "google.com"
+    rss_url = f"https://{rss_host}/rss/search?q=Ahmedabad+Gandhinagar+Real+Estate+Property+Gujarat&hl=en-IN&gl=IN&ceid=IN:en"
     feed = feedparser.parse(rss_url)
     headlines = [entry.title for entry in feed.entries[:5]]
     news_context = "Latest Headlines:\n" + "\n".join(headlines)
@@ -71,12 +72,12 @@ Today's Theme: {category}
 
 Strict Script Rules:
 - Language: Natural, energetic, spoken Ahmedabad/Gujarati style with light, relatable humor (mix everyday English real estate words like 4BHK, Sample House, Carpet Area, Loading, EMI, ROI, RERA, Budget naturally). Never sound like a boring newsreader or robot.
-- Total video duration MUST be 40 to 45 seconds. Write 18 to 22 spoken words per scene so each scene naturally takes 5 to 6 seconds in Gujarati voiceover.
+- Total video duration MUST be 40 to 45 seconds. Write 14 to 16 spoken words per scene so each scene naturally takes 5 seconds in Gujarati voiceover.
 - Every scene must hook the viewer into the next scene.
 - {scene_instruction}
 
 For each scene, provide:
-1. "gujarati_text": Spoken Gujarati voiceover (2 crisp, lively sentences).
+1. "gujarati_text": Spoken Gujarati voiceover (1-2 crisp, lively sentences).
 2. "image_prompt": Ultra-photorealistic architectural interior/exterior photography prompt in English (9:16 vertical, luxury modern Indian 4BHK home/building, natural daylight, wide-angle cinematic shot, 8k resolution, zero text or watermarks).
 
 Also provide a high-converting Instagram "caption" in Gujarati + English with a strong comment-trigger question and trending hashtags (#AhmedabadRealEstate #Gandhinagar #4BHK #GujaratProperty #HomeBuyingTips #RealShree).
@@ -103,9 +104,11 @@ for m in models_to_try:
     if response:
         break
 
+if not response:
+    raise RuntimeError("All Gemini models failed after retries.")
+
 raw_json = response.text.strip().removeprefix("```json").removesuffix("```").strip()
 data = json.loads(raw_json)
-
 async def generate_voice(text, filename):
     communicate = edge_tts.Communicate(text, "gu-IN-NiranjanNeural", rate="+6%", pitch="+2Hz")
     await communicate.save(filename)
@@ -115,7 +118,6 @@ def generate_image(img_prompt, filename):
     headers = {"Authorization": f"Bearer {CF_API_TOKEN}"}
     clean_prompt = img_prompt[:450]
 
-    # Try Flux-1-Schnell first
     url1 = f"https://{cf_host}/client/v4/accounts/{CF_ACCOUNT_ID}/ai/run/@cf/black-forest-labs/flux-1-schnell"
     res = requests.post(url1, headers=headers, json={"prompt": clean_prompt, "steps": 4})
     if res.status_code == 200:
@@ -125,7 +127,6 @@ def generate_image(img_prompt, filename):
         return
 
     print("Flux error:", res.status_code, res.text)
-    # Fallback to SDXL (returns raw PNG bytes directly)
     url2 = f"https://{cf_host}/client/v4/accounts/{CF_ACCOUNT_ID}/ai/run/@cf/stabilityai/stable-diffusion-xl-base-1.0"
     res2 = requests.post(url2, headers=headers, json={"prompt": clean_prompt, "width": 576, "height": 1024})
     if res2.status_code != 200:
@@ -133,7 +134,6 @@ def generate_image(img_prompt, filename):
         res2.raise_for_status()
     with open(filename, "wb") as f:
         f.write(res2.content)
-
 
 def get_audio_duration(filename):
     cmd = ["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "default=noprint_wrappers=1:nokey=1", filename]
@@ -170,15 +170,40 @@ with open("concat.txt", "w") as f:
 
 subprocess.run(["ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", "concat.txt", "-c", "copy", "final_reel.mp4"], check=True)
 
-catbox_host = "catbox." + "moe"
-catbox_url = f"https://{catbox_host}/user/api.php"
-with open("final_reel.mp4", "rb") as f:
-    upload_res = requests.post(catbox_url, data={"reqtype": "fileupload"}, files={"fileToUpload": f})
-video_url = upload_res.text.strip()
-print("Public Video URL:", video_url)
+def upload_video(filepath):
+    lb_url = "https://litterbox." + "catbox.moe/resources/internals/api.php"
+    with open(filepath, "rb") as f:
+        res = requests.post(
+            lb_url,
+            data={"reqtype": "fileupload", "time": "24h"},
+            files={"fileToUpload": ("final_reel.mp4", f, "video/mp4")},
+            timeout=120
+        )
+    url = res.text.strip()
+    if url.startswith("https://") and url.endswith(".mp4"):
+        return url
 
-ig_host = "graph." + "instagram.com"
+    print("Litterbox upload response:", url)
+    tf_url = "https://tmpfiles." + "org/api/v1/upload"
+    with open(filepath, "rb") as f:
+        res2 = requests.post(tf_url, files={"file": ("final_reel.mp4", f, "video/mp4")}, timeout=120).json()
+    raw_url = res2.get("data", {}).get("url", "")
+    if raw_url:
+        return raw_url.replace("tmpfiles.org/", "tmpfiles.org/dl/")
+    return ""
+
+video_url = upload_video("final_reel.mp4")
+print("Public Video URL:", video_url)
+if not video_url.startswith("https://"):
+    raise RuntimeError("Video upload failed; did not receive a valid https URL.")
+
+if IG_ACCESS_TOKEN.startswith("IG"):
+    ig_host = "graph." + "instagram.com"
+else:
+    ig_host = "graph." + "facebook.com"
+
 ig_base = f"https://{ig_host}/v21.0/"
+
 create_url = f"{ig_base}{IG_USER_ID}/media"
 create_payload = {
     "media_type": "REELS",
@@ -188,16 +213,33 @@ create_payload = {
 }
 r1 = requests.post(create_url, data=create_payload).json()
 print("Container Response:", r1)
+
+if "id" not in r1:
+    raise RuntimeError(f"Failed to create Instagram media container: {r1}")
+
 creation_id = r1["id"]
 
-for _ in range(15):
+for attempt in range(20):
     time.sleep(10)
     status_url = f"{ig_base}{creation_id}"
-    status_res = requests.get(status_url, params={"fields": "status_code", "access_token": IG_ACCESS_TOKEN}).json()
-    print("Status:", status_res)
-    if status_res.get("status_code") == "FINISHED":
+    status_res = requests.get(
+        status_url,
+        params={"fields": "status_code,status", "access_token": IG_ACCESS_TOKEN}
+    ).json()
+    print(f"Processing check {attempt + 1}:", status_res)
+    code = status_res.get("status_code")
+    if code == "FINISHED":
         break
+    if code == "ERROR":
+        raise RuntimeError(f"Instagram video processing failed: {status_res}")
 
 publish_url = f"{ig_base}{IG_USER_ID}/media_publish"
-r2 = requests.post(publish_url, data={"creation_id": creation_id, "access_token": IG_ACCESS_TOKEN}).json()
+r2 = requests.post(
+    publish_url,
+    data={"creation_id": creation_id, "access_token": IG_ACCESS_TOKEN}
+).json()
 print("Published Reel Response:", r2)
+
+if "id" not in r2:
+    raise RuntimeError(f"Failed to publish Reel: {r2}")
+print("SUCCESS! Reel is live on Instagram!")
