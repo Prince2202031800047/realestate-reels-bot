@@ -90,10 +90,19 @@ Return ONLY valid JSON:
 }}
 """
 
-response = client.models.generate_content(
-    model="gemini-3.5-flash-lite",
-    contents=prompt,
-)
+models_to_try = ["gemini-3.5-flash-lite", "gemini-2.5-flash-lite", "gemini-2.0-flash"]
+response = None
+for m in models_to_try:
+    for attempt in range(3):
+        try:
+            response = client.models.generate_content(model=m, contents=prompt)
+            break
+        except Exception as e:
+            print(f"Model {m} busy (attempt {attempt+1}), retrying in 10s...", e)
+            time.sleep(10)
+    if response:
+        break
+
 raw_json = response.text.strip().removeprefix("```json").removesuffix("```").strip()
 data = json.loads(raw_json)
 
