@@ -19,7 +19,7 @@ IG_ACCESS_TOKEN = os.environ["IG_ACCESS_TOKEN"]
 client = genai.Client(api_key=GEMINI_API_KEY)
 
 day_idx = datetime.datetime.now().weekday()  # 0=Mon, 6=Sun
-if day_idx in:  # Mon, Thu
+if day_idx == 0 or day_idx == 3:  # Mon, Thu
     category = "Property Knowledge & Hidden Builder Traps (RERA, 7/12 Utara, Carpet Area vs Super Built-up, Home Loan EMI hacks in Ahmedabad/Gandhinagar)"
     scene_instruction = """
     Create 7 high-energy, entertaining scenes (40-45 seconds total):
@@ -31,7 +31,7 @@ if day_idx in:  # Mon, Thu
     - Scene 6 (Pro Buyer Rule - 6s): Golden rule before signing the booking form.
     - Scene 7 (Viral CTA - 5s): Ask a fun, relatable question to spark comments & tell them to share with a friend planning to buy a home.
     """
-elif day_idx in:  # Wed, Sat
+elif day_idx == 2 or day_idx == 5:  # Wed, Sat
     category = "Trending Real Estate News, Metro, Bullet Train & GIFT City Impact in Gujarat"
     scene_instruction = """
     Create 7 high-energy scenes (40-45 seconds total):
@@ -59,7 +59,8 @@ else:  # Tue, Fri, Sun
 
 news_context = ""
 if "News" in category:
-    feed = feedparser.parse("https://google.com")
+    rss_url = "https://google.com"
+    feed = feedparser.parse(rss_url)
     headlines = [entry.title for entry in feed.entries[:5]]
     news_context = "Latest Headlines:\n" + "\n".join(headlines)
 
@@ -101,8 +102,10 @@ async def generate_voice(text, filename):
     await communicate.save(filename)
 
 def generate_image(img_prompt, filename):
-    url = f"https://cloudflare.com{CF_ACCOUNT_ID}/ai/run/@cf/black-forest-labs/flux-1-schnell"
-    headers = {"Authorization": f"Bearer {CF_API_TOKEN}"}
+    cf_base = "https://cloudflare.com"
+    cf_model = "/ai/run/@cf/black-forest-labs/flux-1-schnell"
+    url = cf_base + CF_ACCOUNT_ID + cf_model
+    headers = {"Authorization": "Bearer " + CF_API_TOKEN}
     payload = {"prompt": img_prompt, "num_steps": 4}
     res = requests.post(url, headers=headers, json=payload)
     res.raise_for_status()
@@ -145,12 +148,14 @@ with open("concat.txt", "w") as f:
 
 subprocess.run(["ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", "concat.txt", "-c", "copy", "final_reel.mp4"], check=True)
 
+catbox_url = "https://catbox.moe"
 with open("final_reel.mp4", "rb") as f:
-    upload_res = requests.post("https://catbox.moe", data={"reqtype": "fileupload"}, files={"fileToUpload": f})
+    upload_res = requests.post(catbox_url, data={"reqtype": "fileupload"}, files={"fileToUpload": f})
 video_url = upload_res.text.strip()
 print("Public Video URL:", video_url)
 
-create_url = f"https://instagram.com{IG_USER_ID}/media"
+ig_base = "https://instagram.com"
+create_url = ig_base + IG_USER_ID + "/media"
 create_payload = {
     "media_type": "REELS",
     "video_url": video_url,
@@ -163,11 +168,12 @@ creation_id = r1["id"]
 
 for _ in range(15):
     time.sleep(10)
-    status_res = requests.get(f"https://instagram.com{creation_id}", params={"fields": "status_code", "access_token": IG_ACCESS_TOKEN}).json()
+    status_url = ig_base + str(creation_id)
+    status_res = requests.get(status_url, params={"fields": "status_code", "access_token": IG_ACCESS_TOKEN}).json()
     print("Status:", status_res)
     if status_res.get("status_code") == "FINISHED":
         break
 
-publish_url = f"https://instagram.com{IG_USER_ID}/media_publish"
+publish_url = ig_base + IG_USER_ID + "/media_publish"
 r2 = requests.post(publish_url, data={"creation_id": creation_id, "access_token": IG_ACCESS_TOKEN}).json()
 print("Published Reel Response:", r2)
