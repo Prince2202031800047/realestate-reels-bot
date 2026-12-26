@@ -91,67 +91,68 @@ if not response or not response.text:
 
 data = json.loads(response.text.strip())
 def generate_realistic_voice(text, out_wav):
-    tts_models = ["gemini-3.5-flash-lite", "gemini-3.5-flash", "gemini-2.5-flash-preview-tts"]
+    # Try Gemini Native TTS without strict speech_config field error
+    for model_name in ["gemini-2.5-flash-preview-tts", "gemini-2.5-pro-preview-tts"]:
+        try:
+            tts_prompt = f"Speak this Gujarati sentence warmly and naturally like a sweet female real estate advisor from Ahmedabad:\n{text}"
+            res = client.models.generate_content(
+                model=model_name,
+                contents=tts_prompt,
+                config=types.GenerateContentConfig(response_modalities=["AUDIO"])
+            )
+            for part in res.candidates[0].content.parts:
+                if part.inline_data and part.inline_data.data:
+                    with wave.open(out_wav, "wb") as wf:
+                        wf.setnchannels(1)
+                        wf.setsampwidth(2)
+                        wf.setframerate(24000)
+                        wf.writeframes(part.inline_data.data)
+                    if os.path.exists(out_wav) and os.path.getsize(out_wav) > 1000:
+                        print("SUCCESS: Gemini Native Human Voice generated!")
+                        return
+        except Exception as e:
+            print(f"TTS {model_name} skipped:", e)
 
-    tts_prompt = (
-        "Read the following Gujarati sentence aloud in a warm, sweet, natural human female voice "
-        "like a friendly young Gujarati real estate advisor from Ahmedabad speaking naturally to a client. "
-        "Use natural pauses and expressive human intonation, never robotic:\n"
-        f"{text}"
-    )
-    for model_name in tts_models:
-        for attempt in range(3):
-            try:
-                res = client.models.generate_content(
-                    model=model_name,
-                    contents=tts_prompt,
-                    config=types.GenerateContentConfig(
-                        response_modalities=["AUDIO"],
-                        speech_config=types.SpeechConfig(
-                            voice_config=types.VoiceConfig(
-                                prebuilt_voice_config=types.PrebuiltVoiceConfig(voice_name="Aoede")
-                            )
-                        )
-                    )
-                )
-                for part in res.candidates[0].content.parts:
-                    if part.inline_data and part.inline_data.data:
-                        pcm_bytes = part.inline_data.data
-                        with wave.open(out_wav, "wb") as wf:
-                            wf.setnchannels(1)
-                            wf.setsampwidth(2)
-                            wf.setframerate(24000)
-                            wf.writeframes(pcm_bytes)
-                        if os.path.exists(out_wav) and os.path.getsize(out_wav) > 1000:
-                            print(f"SUCCESS: Realistic Human Voice generated via {model_name}")
-                            return
-            except Exception as e:
-                print(f"{model_name} attempt {attempt+1} error:", e)
-                time.sleep(5)
-
-    print("WARNING: Falling back to Edge-TTS")
+    # Enhanced Natural Gujarati Female Voice (Softened & Warm EQ via FFmpeg)
     async def _edge():
-        comm = edge_tts.Communicate(text, "gu-IN-DhwaniNeural", rate="-3%", pitch="+3Hz")
+        comm = edge_tts.Communicate(text, "gu-IN-DhwaniNeural", rate="-4%", pitch="+2Hz")
         await comm.save(out_wav + ".mp3")
     asyncio.run(_edge())
-    subprocess.run(["ffmpeg", "-y", "-i", out_wav + ".mp3", out_wav], check=True)
+    subprocess.run([
+        "ffmpeg", "-y", "-i", out_wav + ".mp3",
+        "-af", "equalizer=f=300:width_type=h:width=200:g=3,equalizer=f=3500:width_type=h:width=1000:g=-2",
+        out_wav
+    ], check=True)
 
 def generate_cf_image(img_prompt, filename):
     cf_host = "api." + "cloudflare.com"
     headers = {"Authorization": f"Bearer {CF_API_TOKEN}"}
     clean_p = img_prompt[:450]
-    url1 = f"https://{cf_host}/client/v4/accounts/{CF_ACCOUNT_ID}/ai/run/@cf/black-forest-labs/flux-1-schnell"
-    res = requests.post(url1, headers=headers, json={"prompt": clean_p, "steps": 8}, timeout=60)
-    if res.status_code == 200 and "result" in res.json():
-        with open(filename, "wb") as f:
-            f.write(base64.b64decode(res.json()["result"]["image"]))
-        return True
-    url2 = f"https://{cf_host}/client/v4/accounts/{CF_ACCOUNT_ID}/ai/run/@cf/stabilityai/stable-diffusion-xl-base-1.0"
-    res2 = requests.post(url2, headers=headers, json={"prompt": clean_p, "width": 768, "height": 1024}, timeout=60)
-    if res2.status_code == 200:
-        with open(filename, "wb") as f:
-            f.write(res2.content)
-        return True
+
+    # 1. Primary: Cloudflare Flux
+    try:
+        url1 = f"https://{cf_host}/client/v4/accounts/{CF_ACCOUNT_ID}/ai/run/@cf/black-forest-labs/flux-1-schnell"
+        res = requests.post(url1, headers=headers, json={"prompt": clean_p, "steps": 6}, timeout=45)
+        if res.status_code == 200 and "result" in res.json():
+            with open(filename, "wb") as f:
+                f.write(base64.b64decode(res.json()["result"]["image"]))
+            return True
+    except Exception as e:
+        print("Cloudflare Flux limit/error:", e)
+
+    # 2. Unlimited Free Fallback: Pollinations Flux (No API key or daily limit)
+    try:
+        import urllib.parse
+        encoded_p = urllib.parse.quote(clean_p)
+        poll_host = "image.pollinations." + "ai"
+        poll_url = f"https://{poll_host}/prompt/{encoded_p}?width=768&height=1024&nologo=true&model=flux"
+        r_poll = requests.get(poll_url, timeout=60)
+        if r_poll.status_code == 200 and len(r_poll.content) > 5000:
+            with open(filename, "wb") as f:
+                f.write(r_poll.content)
+            return True
+    except Exception as e:
+        print("Pollinations fallback error:", e)
     return False
 
 def get_audio_duration(filename):
@@ -176,7 +177,7 @@ for i, scene in enumerate(data["scenes"]):
     if scene.get("layout_type") == "split_advisor":
         adv_img = f"adv_{i}.jpg"
         adv_p = (
-            "Photorealistic DSLR medium portrait of a charming Indian female real estate consultant from Gujarat in formal corporate blazer, "
+            "Photorealistic DSLR medium portrait of a charming Indian female real estate advisor from Gujarat in formal corporate blazer, "
             "warm smile, speaking with natural hand gesture in a modern Indian glass office, clear Indian facial features, natural skin texture, 8k"
         )
         has_adv = generate_cf_image(adv_p, adv_img)
@@ -216,6 +217,7 @@ for i, scene in enumerate(data["scenes"]):
 
     subprocess.run(ffmpeg_cmd, check=True)
     clip_files.append(clip_file)
+
 with open("concat.txt", "w") as f:
     for cf in clip_files:
         f.write(f"file '{cf}'\n")
