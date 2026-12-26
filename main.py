@@ -89,7 +89,15 @@ for m in models_to_try:
 if not response or not response.text:
     raise RuntimeError("Gemini failed to generate script.")
 
-data = json.loads(response.text.strip())
+parsed = json.loads(response.text.strip())
+if isinstance(parsed, list):
+    data = {
+        "scenes": parsed,
+        "caption": "અમદાવાદ રિયલ એસ્ટેટની ખાસ માહિતી! તમારા મિત્રો સાથે શેર કરો. #AhmedabadRealEstate #Amdavad #AhmedabadProperty #SGHighway #Bopal #Shilaj #GujaratRealEstate #RealShree"
+    }
+else:
+    data = parsed
+
 def generate_realistic_voice(text, out_wav):
     # Try Gemini Native TTS without strict speech_config field error
     for model_name in ["gemini-2.5-flash-preview-tts", "gemini-2.5-pro-preview-tts"]:
