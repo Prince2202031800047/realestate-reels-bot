@@ -2,9 +2,11 @@ name: Daily Real Estate Reel Auto-Poster
 
 on:
   schedule:
-    # દરરોજ સાંજે 6:30 PM IST (13:00 UTC) વાગ્યે જાતે ચાલશે
     - cron: '0 13 * * *'
-  workflow_dispatch: # જ્યારે મન થાય ત્યારે જાતે ટેસ્ટ કરવા માટેનું બટન
+  workflow_dispatch:
+
+permissions:
+  contents: write
 
 jobs:
   build-and-post:
