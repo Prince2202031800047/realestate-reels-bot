@@ -68,7 +68,8 @@ Return ONLY valid JSON:
 }}
 """
 
-models_to_try = ["gemini-2.5-flash", "gemini-2.5-flash-lite"]
+models_to_try = ["gemini-3.5-flash-lite", "gemini-3.5-flash", "gemini-3-flash"]
+
 response = None
 for m in models_to_try:
     for attempt in range(3):
@@ -90,7 +91,8 @@ if not response or not response.text:
 
 data = json.loads(response.text.strip())
 def generate_realistic_voice(text, out_wav):
-    tts_models = ["gemini-2.5-flash-preview-tts", "gemini-2.5-pro-preview-tts"]
+    tts_models = ["gemini-3.5-flash-lite", "gemini-3.5-flash", "gemini-2.5-flash-preview-tts"]
+
     tts_prompt = (
         "Read the following Gujarati sentence aloud in a warm, sweet, natural human female voice "
         "like a friendly young Gujarati real estate advisor from Ahmedabad speaking naturally to a client. "
