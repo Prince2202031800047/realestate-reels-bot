@@ -113,48 +113,40 @@ data = {
     "caption": parsed.get("caption") if isinstance(parsed, dict) and parsed.get("caption") else "અમદાવાદ રિયલ એસ્ટેટની ખાસ માહિતી! તમારા મિત્રો સાથે શેર કરો. #AhmedabadRealEstate #Amdavad #AhmedabadProperty #SGHighway #Bopal #Shilaj #GujaratRealEstate #RealShree"
 }
 def generate_realistic_voice(text, out_wav):
-    tts_models = ["gemini-2.5-pro-preview-tts", "gemini-2.5-flash-preview-tts"]
-    styled_prompt = (
-        "Audio Profile: Warm, sweet, trustworthy 28-year-old Gujarati female real estate advisor from Ahmedabad.\n"
-        "Director's Note: Style: Promo / Hype (Warm, energetic, natural conversational flow). "
-        "Pace: Natural human pace with realistic breathing pauses. Accent: Neutral Indian Gujarati.\n\n"
-        f"Speak ONLY this exact Gujarati text:\n{text}"
-    )
-    for model_name in tts_models:
-        for attempt in range(2):
-            try:
-                res = client.models.generate_content(
-                    model=model_name,
-                    contents=styled_prompt,
-                    config=types.GenerateContentConfig(
-                        response_modalities=["AUDIO"],
-                        speech_config=types.SpeechConfig(
-                            voice_config=types.VoiceConfig(
-                                prebuilt_voice_config=types.PrebuiltVoiceConfig(voice_name="Zephyr")
-                            )
+    # Free Tier Active Model: gemini-2.5-flash-preview-tts with Kore/Aoede voice
+    for v_name in ["Aoede", "Kore"]:
+        try:
+            res = client.models.generate_content(
+                model="gemini-2.5-flash-preview-tts",
+                contents=f"Speak this Gujarati line naturally, warmly and energetically like an Ahmedabad real estate advisor:\n{text}",
+                config=types.GenerateContentConfig(
+                    response_modalities=["AUDIO"],
+                    speech_config=types.SpeechConfig(
+                        voice_config=types.VoiceConfig(
+                            prebuilt_voice_config=types.PrebuiltVoiceConfig(voice_name=v_name)
                         )
                     )
                 )
-                for part in res.candidates[0].content.parts:
-                    if part.inline_data and part.inline_data.data:
-                        with wave.open(out_wav, "wb") as wf:
-                            wf.setnchannels(1)
-                            wf.setsampwidth(2)
-                            wf.setframerate(24000)
-                            wf.writeframes(part.inline_data.data)
-                        if os.path.exists(out_wav) and os.path.getsize(out_wav) > 1000:
-                            print(f"SUCCESS: Studio Gujarati Voice via {model_name}!")
-                            return
-            except Exception as e:
-                print(f"TTS {model_name} attempt {attempt+1} info:", e)
-                time.sleep(3)
+            )
+            for part in res.candidates[0].content.parts:
+                if part.inline_data and part.inline_data.data:
+                    with wave.open(out_wav, "wb") as wf:
+                        wf.setnchannels(1)
+                        wf.setsampwidth(2)
+                        wf.setframerate(24000)
+                        wf.writeframes(part.inline_data.data)
+                    if os.path.exists(out_wav) and os.path.getsize(out_wav) > 1000:
+                        print(f"SUCCESS: Gemini Flash TTS ({v_name}) generated!")
+                        return
+        except Exception as e:
+            print(f"Gemini TTS ({v_name}) error:", e)
+            time.sleep(2)
 
     async def _edge():
-        comm = edge_tts.Communicate(text, "gu-IN-DhwaniNeural", rate="-3%", pitch="+2Hz")
+        comm = edge_tts.Communicate(text, "gu-IN-DhwaniNeural", rate="-2%", pitch="+2Hz")
         await comm.save(out_wav + ".mp3")
     asyncio.run(_edge())
     subprocess.run(["ffmpeg", "-y", "-i", out_wav + ".mp3", out_wav], check=True)
-
 def generate_cf_image(img_prompt, filename):
     cf_host = "api." + "cloudflare.com"
     headers = {"Authorization": f"Bearer {CF_API_TOKEN}"}
@@ -202,12 +194,12 @@ def get_audio_duration(filename):
     return float(subprocess.check_output(cmd).decode().strip())
 
 def generate_lipsync_video(face_img, audio_wav, out_mp4):
+    hf_token = os.environ.get("HF_TOKEN", "").strip()
     try:
         from gradio_client import Client, handle_file
-        hf_spaces = ["fffiloni/SadTalker", "vinthony/SadTalker", "camenduru/SadTalker"]
-        for space in hf_spaces:
+        for space in ["vinthony/SadTalker", "fffiloni/SadTalker"]:
             try:
-                hf_client = Client(space, verbose=False)
+                hf_client = Client(space, hf_token=hf_token or None, verbose=False)
                 result = hf_client.predict(
                     source_image=handle_file(face_img),
                     driven_audio=handle_file(audio_wav),
@@ -222,93 +214,13 @@ def generate_lipsync_video(face_img, audio_wav, out_mp4):
                 vid_path = result if isinstance(result, str) else result[0]
                 if vid_path and os.path.exists(vid_path):
                     shutil.copy(vid_path, out_mp4)
-                    print(f"SUCCESS: Lip-Sync generated via {space}!")
+                    print(f"SUCCESS: Lip-Sync video generated via {space}!")
                     return True
             except Exception as e:
-                print(f"HF Space {space} busy:", e)
+                print(f"HF {space} error:", e)
     except Exception as e:
-        print("Gradio client skip:", e)
+        print("Gradio error:", e)
     return False
-
-if not os.path.exists("advisor.jpg"):
-    generate_cf_image(
-        "Photorealistic DSLR portrait of a charming 28-year-old Gujarati Indian female real estate advisor in formal corporate blazer, warm confident smile, modern Ahmedabad office background, natural Indian skin tone, 8k",
-        "advisor.jpg"
-    )
-
-clip_files = []
-for i, scene in enumerate(data["scenes"]):
-    audio_file = f"audio_{i}.wav"
-    clip_file = f"clip_{i}.mp4"
-
-    generate_realistic_voice(scene["gujarati_text"], audio_file)
-    duration = get_audio_duration(audio_file)
-    frames = int(duration * 30)
-
-    prop_img = f"prop_{i}.jpg"
-    if not generate_cf_image(scene["property_prompt"], prop_img):
-        raise RuntimeError(f"Failed property image {i}")
-
-    banner_text = scene["screen_headline"].upper().replace(":", "").replace("'", "").replace('"', "")[:34]
-
-    if scene.get("layout_type") == "split_advisor" and os.path.exists("advisor.jpg"):
-        lipsync_vid = f"lipsync_{i}.mp4"
-        has_lipsync = generate_lipsync_video("advisor.jpg", audio_file, lipsync_vid)
-
-        if has_lipsync and os.path.exists(lipsync_vid):
-            filter_complex = (
-                f"[0:v]scale=1080:960:force_original_aspect_ratio=increase,crop=1080:960,zoompan=z='min(zoom+0.0015,1.2)':d={frames}:x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':s=1080x960:fps=30,setsar=1[top];"
-                f"[1:v]fps=30,scale=1080:960:force_original_aspect_ratio=increase,crop=1080:960,setsar=1[bot];"
-                f"[top][bot]vstack=inputs=2,"
-                f"drawbox=x=40:y=895:w=1000:h=130:color=black@0.85:t=fill,"
-                f"drawtext=fontfile=/usr/share/fonts/truetype/noto/NotoSans-Bold.ttf:text='{banner_text}':fontcolor=yellow:fontsize=44:x=(w-text_w)/2:y=938,"
-                f"fps=30,setsar=1,format=yuv420p[v]"
-            )
-            ffmpeg_cmd = [
-                "ffmpeg", "-y", "-loop", "1", "-i", prop_img, "-stream_loop", "-1", "-i", lipsync_vid, "-i", audio_file,
-                "-filter_complex", filter_complex, "-map", "[v]", "-map", "2:a:0",
-                "-c:v", "libx264", "-preset", "medium", "-crf", "19", "-r", "30",
-                "-pix_fmt", "yuv420p", "-color_range", "tv", "-colorspace", "bt709",
-                "-t", str(duration), "-c:a", "aac", "-b:a", "192k", "-ar", "44100", "-ac", "2", "-shortest", clip_file
-            ]
-        else:
-            filter_complex = (
-                f"[0:v]scale=1080:960:force_original_aspect_ratio=increase,crop=1080:960,zoompan=z='min(zoom+0.0015,1.2)':d={frames}:x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':s=1080x960:fps=30,setsar=1[top];"
-                f"[1:v]scale=1080:960:force_original_aspect_ratio=increase,crop=1080:960,zoompan=z='1.03+0.015*sin(on/3)':d={frames}:x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':s=1080x960:fps=30,setsar=1[bot];"
-                f"[top][bot]vstack=inputs=2,"
-                f"drawbox=x=40:y=895:w=1000:h=130:color=black@0.85:t=fill,"
-                f"drawtext=fontfile=/usr/share/fonts/truetype/noto/NotoSans-Bold.ttf:text='{banner_text}':fontcolor=yellow:fontsize=44:x=(w-text_w)/2:y=938,"
-                f"fps=30,setsar=1,format=yuv420p[v]"
-            )
-            ffmpeg_cmd = [
-                "ffmpeg", "-y", "-loop", "1", "-i", prop_img, "-loop", "1", "-i", "advisor.jpg", "-i", audio_file,
-                "-filter_complex", filter_complex, "-map", "[v]", "-map", "2:a:0",
-                "-c:v", "libx264", "-preset", "medium", "-crf", "19", "-r", "30",
-                "-pix_fmt", "yuv420p", "-color_range", "tv", "-colorspace", "bt709",
-                "-t", str(duration), "-c:a", "aac", "-b:a", "192k", "-ar", "44100", "-ac", "2", "-shortest", clip_file
-            ]
-    else:
-        vf_str = (
-            f"scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,"
-            f"zoompan=z='min(zoom+0.0015,1.22)':d={frames}:x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':s=1080x1920:fps=30,setsar=1,"
-            f"drawbox=x=40:y=1420:w=1000:h=130:color=black@0.85:t=fill,"
-            f"drawtext=fontfile=/usr/share/fonts/truetype/noto/NotoSans-Bold.ttf:text='{banner_text}':fontcolor=yellow:fontsize=44:x=(w-text_w)/2:y=1463,format=yuv420p"
-        )
-        ffmpeg_cmd = [
-            "ffmpeg", "-y", "-loop", "1", "-i", prop_img, "-i", audio_file,
-            "-map", "0:v:0", "-map", "1:a:0",
-            "-vf", vf_str, "-c:v", "libx264", "-preset", "medium", "-crf", "19", "-r", "30",
-            "-pix_fmt", "yuv420p", "-color_range", "tv", "-colorspace", "bt709",
-            "-t", str(duration), "-c:a", "aac", "-b:a", "192k", "-ar", "44100", "-ac", "2", "-shortest", clip_file
-        ]
-
-    subprocess.run(ffmpeg_cmd, check=True)
-    clip_files.append(clip_file)
-with open("concat.txt", "w") as f:
-    for cf in clip_files:
-        f.write(f"file '{cf}'\n")
-
-subprocess.run(["ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", "concat.txt", "-c", "copy", "-movflags", "+faststart", "final_reel.mp4"], check=True)
 
 def upload_video(filepath):
     gh_token = os.environ.get("GITHUB_TOKEN", "").strip()
