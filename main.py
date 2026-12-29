@@ -20,6 +20,7 @@ GEMINI_API_KEY = os.environ["GEMINI_API_KEY"].strip()
 CF_ACCOUNT_ID = os.environ["CF_ACCOUNT_ID"].strip()
 CF_API_TOKEN = os.environ["CF_API_TOKEN"].strip()
 PIXABAY_API_KEY = os.environ.get("PIXABAY_API_KEY", "").strip()
+HF_TOKEN = os.environ.get("HF_TOKEN", "").strip()
 IG_USER_ID = os.environ["IG_USER_ID"].strip()
 IG_ACCESS_TOKEN = os.environ["IG_ACCESS_TOKEN"].strip()
 
