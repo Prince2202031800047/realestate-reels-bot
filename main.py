@@ -76,7 +76,8 @@ Return ONLY valid JSON:
 }}
 """
 
-models_to_try = ["gemini-3.5-flash-lite", "gemini-3.5-flash", "gemini-2.5-flash"]
+models_to_try = ["gemini-3.5-flash-lite", "gemini-3.5-flash", "gemini-3-flash-preview", "gemini-2.5-pro", "gemma-3-27b-it"]
+
 response = None
 for m in models_to_try:
     for attempt in range(3):
