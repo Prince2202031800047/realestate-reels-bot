@@ -222,6 +222,81 @@ def generate_lipsync_video(face_img, audio_wav, out_mp4):
     except Exception as e:
         print("Gradio error:", e)
     return False
+if not os.path.exists("advisor.jpg"):
+    generate_cf_image(
+        "Photorealistic DSLR portrait of a charming 28-year-old Gujarati Indian female real estate advisor in formal corporate blazer, warm confident smile, modern Ahmedabad office background, natural Indian skin tone, 8k",
+        "advisor.jpg"
+    )
+
+clip_files = []
+for i, scene in enumerate(data["scenes"]):
+    audio_file = f"audio_{i}.wav"
+    clip_file = f"clip_{i}.mp4"
+
+    generate_realistic_voice(scene["gujarati_text"], audio_file)
+    duration = get_audio_duration(audio_file)
+    frames = int(duration * 30)
+
+    prop_img = f"prop_{i}.jpg"
+    if not generate_cf_image(scene["property_prompt"], prop_img):
+        raise RuntimeError(f"Failed property image {i}")
+
+    banner_text = scene["screen_headline"].upper().replace(":", "").replace("'", "").replace('"', "")[:34]
+
+    if scene.get("layout_type") == "split_advisor" and os.path.exists("advisor.jpg"):
+        lipsync_vid = f"lipsync_{i}.mp4"
+        has_lipsync = generate_lipsync_video("advisor.jpg", audio_file, lipsync_vid)
+
+        if has_lipsync and os.path.exists(lipsync_vid):
+            filter_complex = (
+                f"[0:v]scale=1080:960:force_original_aspect_ratio=increase,crop=1080:960,zoompan=z='min(zoom+0.0015,1.2)':d={frames}:x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':s=1080x960:fps=30,setsar=1[top];"
+                f"[1:v]fps=30,scale=1080:960:force_original_aspect_ratio=increase,crop=1080:960,setsar=1[bot];"
+                f"[top][bot]vstack=inputs=2,"
+                f"drawbox=x=40:y=895:w=1000:h=130:color=black@0.85:t=fill,"
+                f"drawtext=fontfile=/usr/share/fonts/truetype/noto/NotoSans-Bold.ttf:text='{banner_text}':fontcolor=yellow:fontsize=44:x=(w-text_w)/2:y=938,"
+                f"fps=30,setsar=1,format=yuv420p[v]"
+            )
+            ffmpeg_cmd = [
+                "ffmpeg", "-y", "-loop", "1", "-i", prop_img, "-stream_loop", "-1", "-i", lipsync_vid, "-i", audio_file,
+                "-filter_complex", filter_complex, "-map", "[v]", "-map", "2:a:0",
+                "-c:v", "libx264", "-preset", "medium", "-crf", "19", "-r", "30",
+                "-pix_fmt", "yuv420p", "-color_range", "tv", "-colorspace", "bt709",
+                "-t", str(duration), "-c:a", "aac", "-b:a", "192k", "-ar", "44100", "-ac", "2", "-shortest", clip_file
+            ]
+        else:
+            filter_complex = (
+                f"[0:v]scale=1080:960:force_original_aspect_ratio=increase,crop=1080:960,zoompan=z='min(zoom+0.0015,1.2)':d={frames}:x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':s=1080x960:fps=30,setsar=1[top];"
+                f"[1:v]scale=1080:960:force_original_aspect_ratio=increase,crop=1080:960,zoompan=z='1.03+0.015*sin(on/3)':d={frames}:x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':s=1080x960:fps=30,setsar=1[bot];"
+                f"[top][bot]vstack=inputs=2,"
+                f"drawbox=x=40:y=895:w=1000:h=130:color=black@0.85:t=fill,"
+                f"drawtext=fontfile=/usr/share/fonts/truetype/noto/NotoSans-Bold.ttf:text='{banner_text}':fontcolor=yellow:fontsize=44:x=(w-text_w)/2:y=938,"
+                f"fps=30,setsar=1,format=yuv420p[v]"
+            )
+            ffmpeg_cmd = [
+                "ffmpeg", "-y", "-loop", "1", "-i", prop_img, "-loop", "1", "-i", "advisor.jpg", "-i", audio_file,
+                "-filter_complex", filter_complex, "-map", "[v]", "-map", "2:a:0",
+                "-c:v", "libx264", "-preset", "medium", "-crf", "19", "-r", "30",
+                "-pix_fmt", "yuv420p", "-color_range", "tv", "-colorspace", "bt709",
+                "-t", str(duration), "-c:a", "aac", "-b:a", "192k", "-ar", "44100", "-ac", "2", "-shortest", clip_file
+            ]
+    else:
+        vf_str = (
+            f"scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,"
+            f"zoompan=z='min(zoom+0.0015,1.22)':d={frames}:x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':s=1080x1920:fps=30,setsar=1,"
+            f"drawbox=x=40:y=1420:w=1000:h=130:color=black@0.85:t=fill,"
+            f"drawtext=fontfile=/usr/share/fonts/truetype/noto/NotoSans-Bold.ttf:text='{banner_text}':fontcolor=yellow:fontsize=44:x=(w-text_w)/2:y=1463,format=yuv420p"
+        )
+        ffmpeg_cmd = [
+            "ffmpeg", "-y", "-loop", "1", "-i", prop_img, "-i", audio_file,
+            "-map", "0:v:0", "-map", "1:a:0",
+            "-vf", vf_str, "-c:v", "libx264", "-preset", "medium", "-crf", "19", "-r", "30",
+            "-pix_fmt", "yuv420p", "-color_range", "tv", "-colorspace", "bt709",
+            "-t", str(duration), "-c:a", "aac", "-b:a", "192k", "-ar", "44100", "-ac", "2", "-shortest", clip_file
+        ]
+
+    subprocess.run(ffmpeg_cmd, check=True)
+    clip_files.append(clip_file)
+    
 with open("concat.txt", "w") as f:
     for cf in clip_files:
         f.write(f"file '{cf}'\n")
