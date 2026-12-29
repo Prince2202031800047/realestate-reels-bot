@@ -5,14 +5,12 @@ import wave
 import shutil
 import base64
 import random
-import asyncio
 import datetime
 import urllib.parse
 from zoneinfo import ZoneInfo
 import subprocess
 import requests
 import feedparser
-import edge_tts
 from google import genai
 from google.genai import types
 
@@ -30,54 +28,52 @@ ist_now = datetime.datetime.now(ZoneInfo("Asia/Kolkata"))
 day_idx = ist_now.weekday()
 news_context = ""
 
-if day_idx in (0, 3):  # Mon, Thu
-    category = "Ahmedabad Real Estate Buyer Knowledge (RERA check, Carpet Area vs Super Built-up, Home Loan EMI tips in SG Highway, Bopal, Shilaj, Shela)"
-elif day_idx in (2, 5):  # Wed, Sat
+if day_idx in (0, 3):
+    category = "Ahmedabad & Gandhinagar Real Estate Buyer Secrets (RERA check, Carpet Area vs Super Built-up, Home Loan EMI tips in SG Highway, Bopal, Shilaj, Shela)"
+elif day_idx in (2, 5):
     rss_host = "news." + "google.com"
-    rss_url = f"https://{rss_host}/rss/search?q=Ahmedabad+Real+Estate+Property+SG+Highway+Bopal+GIFT+City&hl=en-IN&gl=IN&ceid=IN:en"
+    rss_url = f"https://{rss_host}/rss/search?q=Ahmedabad+Gandhinagar+Real+Estate+Property+GIFT+City&hl=en-IN&gl=IN&ceid=IN:en"
     feed = feedparser.parse(rss_url)
     headlines = [entry.title for entry in feed.entries[:5]]
-    category = "Ahmedabad Real Estate Market Trends & Infrastructure Growth (SG Highway, Ring Road, Metro, GIFT City)"
-    news_context = "Verified Headlines:\n" + "\n".join(headlines) if headlines else "Focus heavily on Ahmedabad growth areas: SG Highway, Shilaj, Shela, Vaishnodevi, Gota."
-else:  # Tue, Fri, Sun
-    category = "Luxury 4BHK Home Walk-in Tour in Ahmedabad with Smart Buyer Knowledge"
+    category = "Trending Gujarat Real Estate News & Infrastructure Boom (SG Highway, Ring Road, Metro, GIFT City Gandhinagar)"
+    news_context = "Verified Headlines:\n" + "\n".join(headlines) if headlines else "Focus on Ahmedabad & Gandhinagar growth areas: SG Highway, Sindhu Bhavan, Shilaj, Shela, GIFT City."
+else:
+    category = "Top Areas, Square Feet Rates & Luxury 4BHK Guide in Ahmedabad & Gandhinagar (Ambli Road, Sindhu Bhavan, Thaltej, Bopal, GIFT City)"
 
 prompt = f"""
-You are a trustworthy, warm, 28-year-old Gujarati female real estate advisor in Ahmedabad (brand: RealShree).
+You are a charming, trustworthy 28-year-old Gujarati female real estate advisor in Ahmedabad & Gandhinagar (brand: RealShree).
 Today's Theme: {category}
 {news_context}
 
-Create a 7-scene original Instagram Reel (40-45 seconds total) focused 100% on AHMEDABAD real estate.
-STRICT ORIGINALITY & LANGUAGE RULES:
-- Write 100% original, fresh content (never copy any existing video).
-- Language: Sweet, warm, natural, spoken Amdavadi/Gujarati (તળપદી અને મીઠી બોલચાલની ભાષા — e.g., "નમસ્કાર અમદાવાદ, ઘર લેતા પહેલા આ ખાસ જાણી લેજો..."). Spell Ahmedabad areas properly: "અમદાવાદ", "બોપલ", "શિલજ", "શેલા", "ગોતા".
+Create a 7-scene high-retention Instagram Reel (40-45 seconds total) styled like a top real estate market breakdown video.
+STRICT RULES:
+- Language: Natural, engaging spoken Amdavadi/Gujarati (તળપદી અને મીઠી બોલચાલની ભાષા — e.g., "નમસ્કાર અમદાવાદ, આ પાંચ એરિયામાં પ્રોપર્ટીના ભાવ સૌથી વધારે છે...").
+- Write English acronyms phonetically in Gujarati script so TTS speaks cleanly: write "ફોર બીએચકે" instead of "4BHK", "ઈએમઆઈ" instead of "EMI", "એસજી હાઈવે" instead of "SG Highway", "પર સ્ક્વેર ફીટ" instead of "per sq.ft".
 - Length: STRICTLY 10 to 13 spoken words per scene so total video is 40-45 seconds.
-- Mix "layout_type" across the 7 scenes:
-  - Scene 1 (Hook): "split_advisor"
-  - Scenes 2, 3, 4: "full_property"
-  - Scene 5 (Main Tip): "split_advisor"
-  - Scene 6: "full_property"
-  - Scene 7 (CTA): "split_advisor"
+- Scene Layout Plan (ALL scenes must be FULL-SCREEN 9:16, NO split screen):
+  - Scene 1 (Hook): "advisor_intro" (Full-screen female advisor in modern Ahmedabad office speaking the hook).
+  - Scenes 2 to 6: "full_property" (Full-screen luxury apartments, wide roads, rates/areas in Ahmedabad & Gandhinagar, Gujarat).
+  - Scene 7 (CTA): "advisor_outro" (Full-screen female advisor asking viewers to comment their favorite area & follow).
 
 For each scene provide:
 1. "gujarati_text": Sweet spoken Gujarati (10-13 words, use commas and '...' for natural pauses).
-2. "screen_headline": 3-4 word bold English banner text (e.g., "AHMEDABAD BUYER RULE", "BOPAL & SHELA UPDATE").
-3. "layout_type": Either "full_property" or "split_advisor".
-4. "property_prompt": Ultra-photorealistic DSLR architectural photo prompt in English of modern luxury Indian apartments, wide urban road, or 4BHK interior in Ahmedabad, Gujarat in daylight, authentic Indian architecture, 8k, no text.
+2. "top_headline": Short 2-4 word white title (e.g., "AHMEDABAD TOP AREAS", "SINDHU BHAVAN ROAD").
+3. "highlight_text": Short 2-3 word orange/gold price or key takeaway (e.g., "₹9,000 - ₹11,000", "CHECK RERA FIRST").
+4. "scene_type": "advisor_intro", "full_property", or "advisor_outro".
+5. "property_prompt": Ultra-photorealistic DSLR architectural photo prompt in English of modern luxury Indian apartments, wide urban road with Indian cars, or 4BHK interior in Ahmedabad or Gandhinagar Gujarat in daylight, authentic Gujarat architecture, 8k, no text.
 
-Also provide a viral Instagram "caption" in Gujarati + English with a comment question and trending Ahmedabad hashtags (#AhmedabadRealEstate #Amdavad #AhmedabadProperty #SGHighway #Bopal #Shilaj #4BHKAhmedabad #GujaratRealEstate #HomeBuyingTips #RealShree).
+Also provide a viral Instagram "caption" in Gujarati + English with a comment question and trending Gujarat real estate hashtags (#AhmedabadRealEstate #GandhinagarProperty #Amdavad #SGHighway #SindhuBhavan #Bopal #Shilaj #GIFTCity #4BHKAhmedabad #GujaratRealEstate #RealShree).
 
 Return ONLY valid JSON:
 {{
   "scenes": [
-    {{"gujarati_text": "...", "screen_headline": "...", "layout_type": "split_advisor", "property_prompt": "..."}}
+    {{"gujarati_text": "...", "top_headline": "...", "highlight_text": "...", "scene_type": "advisor_intro", "property_prompt": "..."}}
   ],
   "caption": "..."
 }}
 """
 
-models_to_try = ["gemini-3.5-flash-lite", "gemini-3.5-flash", "gemini-3-flash-preview", "gemini-2.5-pro", "gemma-3-27b-it"]
-
+models_to_try = ["gemini-3.5-flash-lite", "gemini-3.5-flash", "gemini-3-flash-preview", "gemini-2.5-pro"]
 response = None
 for m in models_to_try:
     for attempt in range(3):
@@ -102,61 +98,80 @@ raw_scenes = parsed if isinstance(parsed, list) else parsed.get("scenes", [])
 clean_scenes = []
 for s in raw_scenes:
     if isinstance(s, dict):
-        g_text = s.get("gujarati_text") or s.get("voiceover") or s.get("text") or "અમદાવાદ રિયલ એસ્ટેટમાં રોકાણ કરતા પહેલા આ ખાસ જાણી લેજો."
+        g_text = s.get("gujarati_text") or s.get("voiceover") or s.get("text") or "અમદાવાદ અને ગાંધીનગરમાં ઘર લેતા પહેલા આ ખાસ જાણી લેજો."
         clean_scenes.append({
             "gujarati_text": g_text,
-            "screen_headline": s.get("screen_headline") or "AHMEDABAD REALTY",
-            "layout_type": s.get("layout_type", "full_property"),
-            "property_prompt": s.get("property_prompt") or "Ultra-photorealistic modern luxury Indian apartment building in Ahmedabad Gujarat, daylight, Indian architecture, 8k, no text"
+            "top_headline": s.get("top_headline") or s.get("screen_headline") or "GUJARAT REAL ESTATE",
+            "highlight_text": s.get("highlight_text") or "AHMEDABAD & GANDHINAGAR",
+            "scene_type": s.get("scene_type", "full_property"),
+            "property_prompt": s.get("property_prompt") or "Ultra-photorealistic modern luxury Indian apartment building in Ahmedabad Gujarat, wide road, daylight, authentic Gujarat architecture, 8k, no text"
         })
 
 data = {
     "scenes": clean_scenes,
-    "caption": parsed.get("caption") if isinstance(parsed, dict) and parsed.get("caption") else "અમદાવાદ રિયલ એસ્ટેટની ખાસ માહિતી! તમારા મિત્રો સાથે શેર કરો. #AhmedabadRealEstate #Amdavad #AhmedabadProperty #SGHighway #Bopal #Shilaj #GujaratRealEstate #RealShree"
+    "caption": parsed.get("caption") if isinstance(parsed, dict) and parsed.get("caption") else "અમદાવાદ અને ગાંધીનગર રિયલ એસ્ટેટની ખાસ માહિતી! #AhmedabadRealEstate #Gandhinagar #SGHighway #GIFTCity #RealShree"
 }
 def generate_realistic_voice(text, out_wav):
-    # Free Tier Active Model: gemini-2.5-flash-preview-tts with Kore/Aoede voice
-    for v_name in ["Aoede", "Kore"]:
-        try:
-            res = client.models.generate_content(
-                model="gemini-2.5-flash-preview-tts",
-                contents=f"Speak this Gujarati line naturally, warmly and energetically like an Ahmedabad real estate advisor:\n{text}",
-                config=types.GenerateContentConfig(
-                    response_modalities=["AUDIO"],
-                    speech_config=types.SpeechConfig(
-                        voice_config=types.VoiceConfig(
-                            prebuilt_voice_config=types.PrebuiltVoiceConfig(voice_name=v_name)
-                        )
-                    )
-                )
-            )
-            for part in res.candidates[0].content.parts:
-                if part.inline_data and part.inline_data.data:
-                    with wave.open(out_wav, "wb") as wf:
-                        wf.setnchannels(1)
-                        wf.setsampwidth(2)
-                        wf.setframerate(24000)
-                        wf.writeframes(part.inline_data.data)
-                    if os.path.exists(out_wav) and os.path.getsize(out_wav) > 1000:
-                        print(f"SUCCESS: Gemini Flash TTS ({v_name}) generated!")
-                        return
-        except Exception as e:
-            print(f"Gemini TTS ({v_name}) error:", e)
-            time.sleep(2)
+    api_host = "generativelanguage." + "googleapis.com"
+    tts_models = ["gemini-2.5-flash-preview-tts", "gemini-2.5-pro-preview-tts"]
+    voices = ["Aoede", "Zephyr", "Kore"]
 
-    async def _edge():
-        comm = edge_tts.Communicate(text, "gu-IN-DhwaniNeural", rate="-2%", pitch="+2Hz")
-        await comm.save(out_wav + ".mp3")
-    asyncio.run(_edge())
-    subprocess.run(["ffmpeg", "-y", "-i", out_wav + ".mp3", out_wav], check=True)
-def generate_cf_image(img_prompt, filename):
+    styled_text = (
+        "Audio Profile: Warm, sweet, charming 28-year-old Gujarati female real estate advisor from Ahmedabad.\n"
+        "Director's Note: Style: Promo / Hype (High energy, warm smile in voice, enthusiastic, clear Gujarati articulation). "
+        "Pace: Natural conversational pace with realistic breathing pauses. Accent: Neutral Indian Gujarati.\n\n"
+        f"{text}"
+    )
+
+    for model_name in tts_models:
+        url = f"https://{api_host}/v1beta/models/{model_name}:generateContent?key={GEMINI_API_KEY}"
+        for v_name in voices:
+            for attempt in range(3):
+                payload = {
+                    "contents": [{"parts": [{"text": styled_text}]}],
+                    "generationConfig": {
+                        "responseModalities": ["AUDIO"],
+                        "speechConfig": {
+                            "voiceConfig": {
+                                "prebuiltVoiceConfig": {
+                                    "voiceName": v_name
+                                }
+                            }
+                        }
+                    }
+                }
+                try:
+                    res = requests.post(url, json=payload, timeout=60)
+                    if res.status_code == 200:
+                        res_json = res.json()
+                        parts = res_json["candidates"][0]["content"]["parts"]
+                        for p in parts:
+                            if "inlineData" in p and "data" in p["inlineData"]:
+                                pcm_bytes = base64.b64decode(p["inlineData"]["data"])
+                                with wave.open(out_wav, "wb") as wf:
+                                    wf.setnchannels(1)
+                                    wf.setsampwidth(2)
+                                    wf.setframerate(24000)
+                                    wf.writeframes(pcm_bytes)
+                                if os.path.exists(out_wav) and os.path.getsize(out_wav) > 1000:
+                                    print(f"SUCCESS: 100% Real Human Gujarati Voice ({model_name} - {v_name})!")
+                                    return
+                    else:
+                        print(f"TTS {model_name}/{v_name} status {res.status_code}:", res.text[:200])
+                except Exception as e:
+                    print(f"TTS {model_name}/{v_name} error:", e)
+                time.sleep(4)
+
+    raise RuntimeError("Google AI Studio TTS failed after all retries.")
+
+def generate_gujarat_image(img_prompt, filename):
     cf_host = "api." + "cloudflare.com"
     headers = {"Authorization": f"Bearer {CF_API_TOKEN}"}
-    clean_p = (img_prompt + ", Indian city Ahmedabad architecture, authentic Indian style")[:450]
+    clean_p = (img_prompt + ", Ahmedabad Gujarat India, authentic Indian urban architecture, natural daylight, 8k DSLR")[:450]
 
     try:
         url1 = f"https://{cf_host}/client/v4/accounts/{CF_ACCOUNT_ID}/ai/run/@cf/black-forest-labs/flux-1-schnell"
-        res = requests.post(url1, headers=headers, json={"prompt": clean_p, "steps": 6}, timeout=45)
+        res = requests.post(url1, headers=headers, json={"prompt": clean_p, "steps": 8}, timeout=45)
         if res.status_code == 200 and "result" in res.json():
             with open(filename, "wb") as f:
                 f.write(base64.b64decode(res.json()["result"]["image"]))
@@ -169,7 +184,7 @@ def generate_cf_image(img_prompt, filename):
     for attempt in range(3):
         try:
             time.sleep(5)
-            poll_url = f"https://{poll_host}/prompt/{encoded_p}?width=768&height=1024&nologo=true&seed={int(time.time()) + attempt}"
+            poll_url = f"https://{poll_host}/prompt/{encoded_p}?width=768&height=1344&nologo=true&seed={int(time.time()) + attempt}"
             r_poll = requests.get(poll_url, timeout=60)
             if r_poll.status_code == 200 and len(r_poll.content) > 5000:
                 with open(filename, "wb") as f:
@@ -181,7 +196,7 @@ def generate_cf_image(img_prompt, filename):
     if PIXABAY_API_KEY:
         try:
             pb_host = "pixabay." + "com"
-            r_pb = requests.get(f"https://{pb_host}/api/", params={"key": PIXABAY_API_KEY, "q": "modern luxury apartment interior", "image_type": "photo", "per_page": 10}, timeout=30).json()
+            r_pb = requests.get(f"https://{pb_host}/api/", params={"key": PIXABAY_API_KEY, "q": "india modern building architecture", "image_type": "photo", "per_page": 10}, timeout=30).json()
             hits = r_pb.get("hits", [])
             if hits:
                 img_u = random.choice(hits)["largeImageURL"]
@@ -191,22 +206,22 @@ def generate_cf_image(img_prompt, filename):
         except Exception:
             pass
     return False
+
 def get_audio_duration(filename):
     cmd = ["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "default=noprint_wrappers=1:nokey=1", filename]
     return float(subprocess.check_output(cmd).decode().strip())
 
 def generate_lipsync_video(face_img, audio_wav, out_mp4):
-    hf_token = os.environ.get("HF_TOKEN", "").strip()
     try:
         from gradio_client import Client, handle_file
         for space in ["vinthony/SadTalker", "fffiloni/SadTalker"]:
             try:
-                hf_client = Client(space, hf_token=hf_token or None, verbose=False)
+                hf_client = Client(space, hf_token=HF_TOKEN or None, verbose=False)
                 result = hf_client.predict(
                     source_image=handle_file(face_img),
                     driven_audio=handle_file(audio_wav),
-                    preprocess="crop",
-                    still_mode=True,
+                    preprocess="full",
+                    still_mode=False,
                     use_enhancer=False,
                     batch_size=1,
                     size_of_image=256,
@@ -216,7 +231,7 @@ def generate_lipsync_video(face_img, audio_wav, out_mp4):
                 vid_path = result if isinstance(result, str) else result[0]
                 if vid_path and os.path.exists(vid_path):
                     shutil.copy(vid_path, out_mp4)
-                    print(f"SUCCESS: Lip-Sync video generated via {space}!")
+                    print(f"SUCCESS: Lip-Sync generated via {space}!")
                     return True
             except Exception as e:
                 print(f"HF {space} error:", e)
@@ -224,8 +239,8 @@ def generate_lipsync_video(face_img, audio_wav, out_mp4):
         print("Gradio error:", e)
     return False
 if not os.path.exists("advisor.jpg"):
-    generate_cf_image(
-        "Photorealistic DSLR portrait of a charming 28-year-old Gujarati Indian female real estate advisor in formal corporate blazer, warm confident smile, modern Ahmedabad office background, natural Indian skin tone, 8k",
+    generate_gujarat_image(
+        "Photorealistic DSLR vertical portrait of a charming 28-year-old Gujarati Indian female real estate advisor in formal navy blazer, warm confident smile, modern Ahmedabad glass office background, natural Indian skin tone, 9:16 portrait, 8k",
         "advisor.jpg"
     )
 
@@ -238,54 +253,58 @@ for i, scene in enumerate(data["scenes"]):
     duration = get_audio_duration(audio_file)
     frames = int(duration * 30)
 
-    prop_img = f"prop_{i}.jpg"
-    if not generate_cf_image(scene["property_prompt"], prop_img):
-        raise RuntimeError(f"Failed property image {i}")
+    top_txt = scene["top_headline"].upper().replace(":", "").replace("'", "").replace('"', "")[:28]
+    sub_txt = scene["highlight_text"].upper().replace(":", "").replace("'", "").replace('"', "")[:28]
 
-    banner_text = scene["screen_headline"].upper().replace(":", "").replace("'", "").replace('"', "")[:34]
+    is_advisor = scene.get("scene_type") in ("advisor_intro", "advisor_outro") and os.path.exists("advisor.jpg")
 
-    if scene.get("layout_type") == "split_advisor" and os.path.exists("advisor.jpg"):
+    if is_advisor:
         lipsync_vid = f"lipsync_{i}.mp4"
         has_lipsync = generate_lipsync_video("advisor.jpg", audio_file, lipsync_vid)
 
         if has_lipsync and os.path.exists(lipsync_vid):
-            filter_complex = (
-                f"[0:v]scale=1080:960:force_original_aspect_ratio=increase,crop=1080:960,zoompan=z='min(zoom+0.0015,1.2)':d={frames}:x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':s=1080x960:fps=30,setsar=1[top];"
-                f"[1:v]fps=30,scale=1080:960:force_original_aspect_ratio=increase,crop=1080:960,setsar=1[bot];"
-                f"[top][bot]vstack=inputs=2,"
-                f"drawbox=x=40:y=895:w=1000:h=130:color=black@0.85:t=fill,"
-                f"drawtext=fontfile=/usr/share/fonts/truetype/noto/NotoSans-Bold.ttf:text='{banner_text}':fontcolor=yellow:fontsize=44:x=(w-text_w)/2:y=938,"
-                f"fps=30,setsar=1,format=yuv420p[v]"
+            # Full-screen advisor with Lip-Sync + clean bottom gradient & bold White + Orange captions
+            vf_str = (
+                f"fps=30,scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,setsar=1,"
+                f"drawbox=x=0:y=1380:w=1080:h=340:color=black@0.65:t=fill,"
+                f"drawtext=fontfile=/usr/share/fonts/truetype/noto/NotoSans-Bold.ttf:text='{top_txt}':fontcolor=white:fontsize=54:x=(w-text_w)/2:y=1430,"
+                f"drawtext=fontfile=/usr/share/fonts/truetype/noto/NotoSans-Bold.ttf:text='{sub_txt}':fontcolor=0xFF8C00:fontsize=62:x=(w-text_w)/2:y=1520,format=yuv420p"
             )
             ffmpeg_cmd = [
-                "ffmpeg", "-y", "-loop", "1", "-i", prop_img, "-stream_loop", "-1", "-i", lipsync_vid, "-i", audio_file,
-                "-filter_complex", filter_complex, "-map", "[v]", "-map", "2:a:0",
-                "-c:v", "libx264", "-preset", "medium", "-crf", "19", "-r", "30",
+                "ffmpeg", "-y", "-stream_loop", "-1", "-i", lipsync_vid, "-i", audio_file,
+                "-map", "0:v:0", "-map", "1:a:0",
+                "-vf", vf_str, "-c:v", "libx264", "-preset", "medium", "-crf", "19", "-r", "30",
                 "-pix_fmt", "yuv420p", "-color_range", "tv", "-colorspace", "bt709",
                 "-t", str(duration), "-c:a", "aac", "-b:a", "192k", "-ar", "44100", "-ac", "2", "-shortest", clip_file
             ]
         else:
-            filter_complex = (
-                f"[0:v]scale=1080:960:force_original_aspect_ratio=increase,crop=1080:960,zoompan=z='min(zoom+0.0015,1.2)':d={frames}:x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':s=1080x960:fps=30,setsar=1[top];"
-                f"[1:v]scale=1080:960:force_original_aspect_ratio=increase,crop=1080:960,zoompan=z='1.03+0.015*sin(on/3)':d={frames}:x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':s=1080x960:fps=30,setsar=1[bot];"
-                f"[top][bot]vstack=inputs=2,"
-                f"drawbox=x=40:y=895:w=1000:h=130:color=black@0.85:t=fill,"
-                f"drawtext=fontfile=/usr/share/fonts/truetype/noto/NotoSans-Bold.ttf:text='{banner_text}':fontcolor=yellow:fontsize=44:x=(w-text_w)/2:y=938,"
-                f"fps=30,setsar=1,format=yuv420p[v]"
+            # Smooth, rock-steady gentle zoom on full-screen advisor (NO shaky/dancing motion)
+            vf_str = (
+                f"scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,"
+                f"zoompan=z='min(zoom+0.0008,1.12)':d={frames}:x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':s=1080x1920:fps=30,setsar=1,"
+                f"drawbox=x=0:y=1380:w=1080:h=340:color=black@0.65:t=fill,"
+                f"drawtext=fontfile=/usr/share/fonts/truetype/noto/NotoSans-Bold.ttf:text='{top_txt}':fontcolor=white:fontsize=54:x=(w-text_w)/2:y=1430,"
+                f"drawtext=fontfile=/usr/share/fonts/truetype/noto/NotoSans-Bold.ttf:text='{sub_txt}':fontcolor=0xFF8C00:fontsize=62:x=(w-text_w)/2:y=1520,format=yuv420p"
             )
             ffmpeg_cmd = [
-                "ffmpeg", "-y", "-loop", "1", "-i", prop_img, "-loop", "1", "-i", "advisor.jpg", "-i", audio_file,
-                "-filter_complex", filter_complex, "-map", "[v]", "-map", "2:a:0",
-                "-c:v", "libx264", "-preset", "medium", "-crf", "19", "-r", "30",
+                "ffmpeg", "-y", "-loop", "1", "-i", "advisor.jpg", "-i", audio_file,
+                "-map", "0:v:0", "-map", "1:a:0",
+                "-vf", vf_str, "-c:v", "libx264", "-preset", "medium", "-crf", "19", "-r", "30",
                 "-pix_fmt", "yuv420p", "-color_range", "tv", "-colorspace", "bt709",
                 "-t", str(duration), "-c:a", "aac", "-b:a", "192k", "-ar", "44100", "-ac", "2", "-shortest", clip_file
             ]
     else:
+        prop_img = f"prop_{i}.jpg"
+        if not generate_gujarat_image(scene["property_prompt"], prop_img):
+            raise RuntimeError(f"Failed Gujarat property image {i}")
+
+        # Smooth cinematic push-in zoom (NO shaking) + bold White & Orange overlay captions
         vf_str = (
             f"scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,"
-            f"zoompan=z='min(zoom+0.0015,1.22)':d={frames}:x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':s=1080x1920:fps=30,setsar=1,"
-            f"drawbox=x=40:y=1420:w=1000:h=130:color=black@0.85:t=fill,"
-            f"drawtext=fontfile=/usr/share/fonts/truetype/noto/NotoSans-Bold.ttf:text='{banner_text}':fontcolor=yellow:fontsize=44:x=(w-text_w)/2:y=1463,format=yuv420p"
+            f"zoompan=z='min(zoom+0.001,1.15)':d={frames}:x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':s=1080x1920:fps=30,setsar=1,"
+            f"drawbox=x=0:y=220:w=1080:h=260:color=black@0.65:t=fill,"
+            f"drawtext=fontfile=/usr/share/fonts/truetype/noto/NotoSans-Bold.ttf:text='{top_txt}':fontcolor=white:fontsize=54:x=(w-text_w)/2:y=255,"
+            f"drawtext=fontfile=/usr/share/fonts/truetype/noto/NotoSans-Bold.ttf:text='{sub_txt}':fontcolor=0xFF8C00:fontsize=62:x=(w-text_w)/2:y=345,format=yuv420p"
         )
         ffmpeg_cmd = [
             "ffmpeg", "-y", "-loop", "1", "-i", prop_img, "-i", audio_file,
@@ -297,7 +316,7 @@ for i, scene in enumerate(data["scenes"]):
 
     subprocess.run(ffmpeg_cmd, check=True)
     clip_files.append(clip_file)
-    
+
 with open("concat.txt", "w") as f:
     for cf in clip_files:
         f.write(f"file '{cf}'\n")
@@ -359,4 +378,4 @@ if not is_finished:
 r2 = requests.post(f"{ig_base}{IG_USER_ID}/media_publish", data={"creation_id": creation_id, "access_token": IG_ACCESS_TOKEN}, timeout=60).json()
 if "id" not in r2:
     raise RuntimeError(f"Publish failed: {r2}")
-print("SUCCESS! Original Ahmedabad Reel with Lip-Sync Advisor is live!")
+print("SUCCESS! Full-Screen Gujarat Real Estate Reel is live!")
