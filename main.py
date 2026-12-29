@@ -221,6 +221,11 @@ def generate_lipsync_video(face_img, audio_wav, out_mp4):
     except Exception as e:
         print("Gradio error:", e)
     return False
+with open("concat.txt", "w") as f:
+    for cf in clip_files:
+        f.write(f"file '{cf}'\n")
+
+subprocess.run(["ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", "concat.txt", "-c", "copy", "-movflags", "+faststart", "final_reel.mp4"], check=True)
 
 def upload_video(filepath):
     gh_token = os.environ.get("GITHUB_TOKEN", "").strip()
