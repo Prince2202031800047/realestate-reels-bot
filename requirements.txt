@@ -2,4 +2,4 @@ google-genai
 edge-tts
 requests
 feedparser
-gradio_client
+gradio_client>=1.0.0
