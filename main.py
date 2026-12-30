@@ -1,10 +1,12 @@
 import os
+import re
 import json
 import time
 import wave
 import shutil
 import base64
 import random
+import hashlib
 import datetime
 import urllib.parse
 from zoneinfo import ZoneInfo
@@ -23,6 +25,7 @@ IG_USER_ID = os.environ["IG_USER_ID"].strip()
 IG_ACCESS_TOKEN = os.environ["IG_ACCESS_TOKEN"].strip()
 
 client = genai.Client(api_key=GEMINI_API_KEY)
+os.makedirs("tts_cache", exist_ok=True)
 
 ist_now = datetime.datetime.now(ZoneInfo("Asia/Kolkata"))
 day_idx = ist_now.weekday()
@@ -45,21 +48,21 @@ You are a charming, trustworthy 28-year-old Gujarati female real estate advisor 
 Today's Theme: {category}
 {news_context}
 
-Create a 7-scene high-retention Instagram Reel (40-45 seconds total) styled like a top real estate market breakdown video.
+Create a 6-scene high-retention Instagram Reel (40-45 seconds total) styled like a top real estate market breakdown video.
 STRICT RULES:
 - Language for voiceover ("gujarati_text"): Natural, sweet, energetic spoken Gujarati (તળપદી અને મીઠી અમદાવાદી ગુજરાતી). Write English acronyms phonetically in Gujarati script ("ફોર બીએચકે", "ઈએમઆઈ", "એસજી હાઈવે", "પર સ્ક્વેર ફીટ").
-- Language for on-screen banners ("top_headline" & "highlight_text"): STRICTLY CLEAN ENGLISH & NUMBERS ONLY (e.g., "SINDHU BHAVAN ROAD", "Rs 10,000 - 15,000 / SQ.FT") so it renders with 100% crisp typography and zero missing glyphs!
-- Length: STRICTLY 10 to 13 spoken words per scene so total video is 40-45 seconds.
+- Language for on-screen banners ("top_headline" & "highlight_text"): STRICTLY CLEAN ENGLISH & NUMBERS ONLY (e.g., "SINDHU BHAVAN ROAD", "Rs 10,000 - 15,000 / SQ.FT").
+- Length: STRICTLY 12 to 15 spoken words per scene so 6 scenes equal 40-45 seconds total.
 - Scene Layout Plan (ALL scenes FULL-SCREEN 9:16):
-  - Scene 1 (Hook): "advisor_intro" (Full-screen female advisor in modern Ahmedabad office).
-  - Scene 2: "map_overview" (3D aerial map view of Ahmedabad city with glowing location pins).
-  - Scenes 3, 4, 5, 6: "full_property" (Ultra-sharp architectural photo of that specific Ahmedabad/Gandhinagar area).
-  - Scene 7 (CTA): "advisor_outro" (Full-screen female advisor asking viewers to comment their favorite area).
+  - Scene 1 (Hook): "advisor_intro"
+  - Scene 2: "map_overview"
+  - Scenes 3, 4, 5: "full_property"
+  - Scene 6 (CTA): "advisor_outro"
 
 For each scene provide:
-1. "gujarati_text": Sweet spoken Gujarati (10-13 words).
-2. "top_headline": Short 2-4 word ENGLISH title (ONLY ASCII English letters/numbers, NO Gujarati characters here).
-3. "highlight_text": Short 2-4 word ENGLISH price or key point (ONLY ASCII English letters/numbers, e.g., "Rs 9,000 - 11,000/sqft").
+1. "gujarati_text": Sweet spoken Gujarati (12-15 words).
+2. "top_headline": Short 2-4 word ENGLISH title (ONLY ASCII English letters/numbers).
+3. "highlight_text": Short 2-4 word ENGLISH price or key point (ONLY ASCII English letters/numbers).
 4. "scene_type": "advisor_intro", "map_overview", "full_property", or "advisor_outro".
 5. "property_prompt": Ultra-sharp 8k architectural photography prompt in English of modern luxury Indian apartments, wide urban road with Indian cars, or aerial 3D city map with glowing pins in Ahmedabad/Gandhinagar Gujarat, daylight, crystal clear focus, no text.
 
@@ -114,10 +117,31 @@ data = {
     "scenes": clean_scenes,
     "caption": parsed.get("caption") if isinstance(parsed, dict) and parsed.get("caption") else "અમદાવાદ અને ગાંધીનગર રિયલ એસ્ટેટની ખાસ માહિતી! #AhmedabadRealEstate #Gandhinagar #SGHighway #GIFTCity #RealShree"
 }
+def parse_retry_delay(resp_json, raw_text):
+    try:
+        for detail in resp_json.get("error", {}).get("details", []):
+            if "retryDelay" in detail:
+                m = re.search(r"(\d+)", str(detail["retryDelay"]))
+                if m:
+                    return int(m.group(1))
+    except Exception:
+        pass
+    m = re.search(r"retry in (\d+)", raw_text, re.IGNORECASE)
+    return int(m.group(1)) if m else 35
+
 def generate_realistic_voice(text, out_wav):
+    # Check cache first so reruns never waste TTS quota
+    cache_key = hashlib.md5(text.strip().encode("utf-8")).hexdigest()
+    cached_file = os.path.join("tts_cache", f"{cache_key}.wav")
+    if os.path.exists(cached_file) and os.path.getsize(cached_file) > 1000:
+        shutil.copy(cached_file, out_wav)
+        print(f"CACHE HIT: Reused saved Gujarati audio ({cache_key[:8]})")
+        return
+
     api_host = "generativelanguage." + "googleapis.com"
-    tts_models = ["gemini-2.5-flash-preview-tts", "gemini-2.5-pro-preview-tts"]
-    voices = ["Aoede", "Zephyr", "Kore"]
+    model_name = "gemini-2.5-flash-preview-tts"
+    voice_name = "Aoede"
+    url = f"https://{api_host}/v1beta/models/{model_name}:generateContent?key={GEMINI_API_KEY}"
 
     styled_text = (
         "Audio Profile: Warm, sweet, charming 28-year-old Gujarati female real estate advisor from Ahmedabad.\n"
@@ -126,53 +150,63 @@ def generate_realistic_voice(text, out_wav):
         f"{text}"
     )
 
-    for model_name in tts_models:
-        url = f"https://{api_host}/v1beta/models/{model_name}:generateContent?key={GEMINI_API_KEY}"
-        for v_name in voices:
-            for attempt in range(3):
-                payload = {
-                    "contents": [{"parts": [{"text": styled_text}]}],
-                    "generationConfig": {
-                        "responseModalities": ["AUDIO"],
-                        "speechConfig": {
-                            "voiceConfig": {
-                                "prebuiltVoiceConfig": {
-                                    "voiceName": v_name
-                                }
-                            }
-                        }
+    payload = {
+        "contents": [{"parts": [{"text": styled_text}]}],
+        "generationConfig": {
+            "responseModalities": ["AUDIO"],
+            "speechConfig": {
+                "voiceConfig": {
+                    "prebuiltVoiceConfig": {
+                        "voiceName": voice_name
                     }
                 }
-                try:
-                    res = requests.post(url, json=payload, timeout=60)
-                    if res.status_code == 200:
-                        res_json = res.json()
-                        parts = res_json["candidates"][0]["content"]["parts"]
-                        for p in parts:
-                            if "inlineData" in p and "data" in p["inlineData"]:
-                                pcm_bytes = base64.b64decode(p["inlineData"]["data"])
-                                with wave.open(out_wav, "wb") as wf:
-                                    wf.setnchannels(1)
-                                    wf.setsampwidth(2)
-                                    wf.setframerate(24000)
-                                    wf.writeframes(pcm_bytes)
-                                if os.path.exists(out_wav) and os.path.getsize(out_wav) > 1000:
-                                    print(f"SUCCESS: 100% Real Human Gujarati Voice ({model_name} - {v_name})!")
-                                    return
-                    else:
-                        print(f"TTS {model_name}/{v_name} status {res.status_code}")
-                except Exception as e:
-                    print(f"TTS {model_name}/{v_name} error:", e)
-                time.sleep(3)
+            }
+        }
+    }
 
-    raise RuntimeError("Google AI Studio TTS failed after all retries.")
+    for attempt in range(5):
+        res = requests.post(url, json=payload, timeout=60)
+        if res.status_code == 200:
+            res_json = res.json()
+            parts = res_json["candidates"][0]["content"]["parts"]
+            for p in parts:
+                if "inlineData" in p and "data" in p["inlineData"]:
+                    pcm_bytes = base64.b64decode(p["inlineData"]["data"])
+                    with wave.open(out_wav, "wb") as wf:
+                        wf.setnchannels(1)
+                        wf.setsampwidth(2)
+                        wf.setframerate(24000)
+                        wf.writeframes(pcm_bytes)
+                    if os.path.exists(out_wav) and os.path.getsize(out_wav) > 1000:
+                        shutil.copy(out_wav, cached_file)
+                        print(f"SUCCESS: Generated & cached Gujarati audio ({cache_key[:8]})!")
+                        # Space out requests (13s) to respect per-minute RPM limit
+                        time.sleep(13)
+                        return
+
+        elif res.status_code == 429:
+            print("HTTP 429 FULL RESPONSE BODY:", res.text)
+            try:
+                err_json = res.json()
+            except Exception:
+                err_json = {}
+            err_str = res.text.lower()
+            if "perday" in err_str or "per_day" in err_str or "daily" in err_str or "quota exceeded for metric" in err_str and "day" in err_str:
+                raise RuntimeError("FATAL: Gemini TTS Per-Day (RPD) quota exhausted for today. Stopping retries.")
+            wait_sec = parse_retry_delay(err_json, res.text) + (attempt * 5)
+            print(f"Per-minute (RPM) rate limit hit. Waiting {wait_sec}s before retry {attempt+1}/5...")
+            time.sleep(wait_sec)
+        else:
+            print(f"TTS HTTP {res.status_code} response:", res.text)
+            time.sleep(5 * (attempt + 1))
+
+    raise RuntimeError("Google AI Studio TTS failed after 5 retries.")
 
 def generate_gujarat_image(img_prompt, filename):
     cf_host = "api." + "cloudflare.com"
     headers = {"Authorization": f"Bearer {CF_API_TOKEN}"}
     clean_p = (img_prompt + ", Ahmedabad Gujarat India, crisp 8k DSLR photography, sharp architectural details, vibrant natural daylight")[:450]
 
-    # 1. High-Res SDXL 9:16 (768x1344) for crystal clarity
     try:
         url_sdxl = f"https://{cf_host}/client/v4/accounts/{CF_ACCOUNT_ID}/ai/run/@cf/stabilityai/stable-diffusion-xl-base-1.0"
         res_s = requests.post(url_sdxl, headers=headers, json={"prompt": clean_p, "width": 768, "height": 1344}, timeout=60)
@@ -183,7 +217,6 @@ def generate_gujarat_image(img_prompt, filename):
     except Exception:
         pass
 
-    # 2. Flux-1-Schnell
     try:
         url1 = f"https://{cf_host}/client/v4/accounts/{CF_ACCOUNT_ID}/ai/run/@cf/black-forest-labs/flux-1-schnell"
         res = requests.post(url1, headers=headers, json={"prompt": clean_p, "steps": 8}, timeout=45)
@@ -194,7 +227,6 @@ def generate_gujarat_image(img_prompt, filename):
     except Exception:
         pass
 
-    # 3. Pollinations Flux HD
     encoded_p = urllib.parse.quote(clean_p)
     poll_host = "image.pollinations." + "ai"
     for attempt in range(3):
@@ -216,36 +248,33 @@ def get_audio_duration(filename):
 
 def generate_lipsync_video(face_img, audio_wav, out_mp4):
     try:
+        import gradio_client
         from gradio_client import Client, handle_file
-        spaces = [
-            ("KwaiVGI/LivePortrait", "/gpu_wrapped_execute_video"),
-            ("vinthony/SadTalker", "/test"),
-            ("fffiloni/SadTalker", "/test")
-        ]
-        for space, endpoint in spaces:
+        print("Installed gradio_client version:", getattr(gradio_client, "__version__", "unknown"))
+        for space in ["vinthony/SadTalker", "fffiloni/SadTalker"]:
             try:
-                hf_client = Client(space, hf_token=HF_TOKEN or None, verbose=False)
-                if "SadTalker" in space:
-                    result = hf_client.predict(
-                        source_image=handle_file(face_img),
-                        driven_audio=handle_file(audio_wav),
-                        preprocess="full",
-                        still_mode=False,
-                        use_enhancer=False,
-                        batch_size=1,
-                        size_of_image=256,
-                        pose_style=0,
-                        api_name=endpoint
-                    )
-                    vid_path = result if isinstance(result, str) else result[0]
-                    if vid_path and os.path.exists(vid_path):
-                        shutil.copy(vid_path, out_mp4)
-                        print(f"SUCCESS: Lip-Sync video generated via {space}!")
-                        return True
+                # Newer gradio_client uses token= instead of hf_token=
+                hf_client = Client(space, token=HF_TOKEN or None, verbose=False)
+                result = hf_client.predict(
+                    source_image=handle_file(face_img),
+                    driven_audio=handle_file(audio_wav),
+                    preprocess="full",
+                    still_mode=False,
+                    use_enhancer=False,
+                    batch_size=1,
+                    size_of_image=256,
+                    pose_style=0,
+                    api_name="/test"
+                )
+                vid_path = result if isinstance(result, str) else result[0]
+                if vid_path and os.path.exists(vid_path):
+                    shutil.copy(vid_path, out_mp4)
+                    print(f"SUCCESS: Lip-Sync video generated via {space}!")
+                    return True
             except Exception as e:
-                print(f"HF {space} busy:", e)
+                print(f"HF Space {space} exception:", repr(e))
     except Exception as e:
-        print("Gradio skip:", e)
+        print("Gradio client import/init exception:", repr(e))
     return False
 if not os.path.exists("advisor.jpg"):
     generate_gujarat_image(
@@ -286,7 +315,6 @@ for i, scene in enumerate(data["scenes"]):
                 "-t", str(duration), "-c:a", "aac", "-b:a", "192k", "-ar", "44100", "-ac", "2", "-shortest", clip_file
             ]
         else:
-            # 8000px supersampled zoompan = 100% buttery-smooth zoom with ZERO dancing/jitter!
             vf_str = (
                 f"scale=1080:1920:force_original_aspect_ratio=increase:flags=lanczos,crop=1080:1920,"
                 f"scale=8000:-1,zoompan=z='min(zoom+0.0005,1.08)':d={frames}:x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':s=1080x1920:fps=30,setsar=1,"
@@ -309,7 +337,6 @@ for i, scene in enumerate(data["scenes"]):
         if not generate_gujarat_image(prompt_to_use, prop_img):
             raise RuntimeError(f"Failed Gujarat property image {i}")
 
-        # 8000px supersampled zoompan = 100% buttery-smooth cinematic motion with ZERO jitter!
         vf_str = (
             f"scale=1080:1920:force_original_aspect_ratio=increase:flags=lanczos,crop=1080:1920,"
             f"scale=8000:-1,zoompan=z='min(zoom+0.0006,1.10)':d={frames}:x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':s=1080x1920:fps=30,setsar=1,"
